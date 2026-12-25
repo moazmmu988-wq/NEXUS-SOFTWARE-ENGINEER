@@ -656,6 +656,22 @@ if (exportChat) exportChat.addEventListener("click", () => {
   if (!state.currentId) return;
   window.location = `/api/conversations/${state.currentId}/export`;
 });
+const ingestStart = $("ingest-start");
+if (ingestStart) ingestStart.addEventListener("click", async () => {
+  const result = await api("/api/ingest/start", {method: "POST", body: JSON.stringify({})});
+  if (!result.started) alert(result.reason_ar || "مفيش مساحة");
+  loadIngest();
+});
+const ingestStep = $("ingest-step");
+if (ingestStep) ingestStep.addEventListener("click", async () => {
+  await api("/api/ingest/step", {method: "POST", body: JSON.stringify({rows: 20})});
+  loadIngest();
+});
+const ingestStop = $("ingest-stop");
+if (ingestStop) ingestStop.addEventListener("click", async () => {
+  await api("/api/ingest/stop", {method: "POST", body: JSON.stringify({})});
+  loadIngest();
+});
 const zipBtn = $("zip-btn");
 if (zipBtn) zipBtn.addEventListener("click", () => { window.location = "/api/backup/export"; });
 const dictBtn = $("dict-search-btn");
@@ -781,6 +797,18 @@ async function loadErrors() {
         <div class="body">${escapeHtml(e.reason || "")}</div></div>`).join(""));
   }
   box.innerHTML = parts.length ? parts.join("") : `<p class="muted">مفيش أخطاء مسجّلة.</p>`;
+}
+
+async function loadIngest() {
+  const box = $("ingest-status");
+  if (!box) return;
+  const data = await api("/api/ingest/status");
+  const jobs = (data.jobs || []).map((job) =>
+    `${job.source_key}: ${job.rows_done} صف · ${job.chunks_done} مقطوعة · ${(job.bytes_done / 1024 / 1024).toFixed(1)} MB · ${job.status}`).join("<br>");
+  const budget = data.budget || {};
+  box.innerHTML = `الحد: ${budget.budget_mb} MB · المخزن ${budget.store_mb} MB · المتاح ${budget.free_mb} MB` +
+    (budget.can_start ? "" : ` · <strong>مفيش مساحة كفاية، الناقص ${budget.shortfall_mb} MB</strong>`) +
+    (jobs ? `<br>${jobs}` : "<br>لسه مبدأش.");
 }
 
 async function loadDisk() {
@@ -965,7 +993,7 @@ function route() {
   if (view === "models") loadModels();
   if (view === "projects") loadProjects();
   if (view === "lab") loadLab();
-  if (view === "settings") { loadSettings(); loadDisk(); }
+  if (view === "settings") { loadSettings(); loadDisk(); loadIngest(); }
   if (view === "research") loadResearch();
   if (view === "stats") loadStats();
   if (view === "dictionaries") loadDictionaries();

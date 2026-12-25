@@ -147,5 +147,15 @@
     "allow_upload": true,
     "allow_project_download": true,
     "show_retrieval_trace": true
+  },
+  "ingest": {
+    "enabled": true,
+    "budget_mb": 4096,
+    "rows_per_step": 20,
+    "interval_seconds": 60,
+    "sources": [
+      "hf-wikitext",
+      "hf-python"
+    ]
   }
 }

@@ -252,6 +252,21 @@ def cmd_project(args) -> int:
     return 0
 
 
+def cmd_ingest(args) -> int:
+    from .ingest import pipeline
+
+    conn = db.init()
+    if args.stop:
+        _print_json(pipeline.stop(conn))
+    elif args.start:
+        _print_json(pipeline.start(conn, args.source))
+    elif args.step:
+        _print_json(pipeline.step(conn, args.source, rows_per_step=args.rows))
+    else:
+        _print_json(pipeline.status(conn))
+    return 0
+
+
 def cmd_lab_verify(args) -> int:
     from .lab.verify import verify
 
@@ -442,6 +457,15 @@ def build_parser() -> argparse.ArgumentParser:
     lab = sub.add_parser("lab", help="run an allowlisted command in the sandbox")
     lab.add_argument("command", nargs="+")
     lab.set_defaults(func=cmd_lab)
+
+    ingest = sub.add_parser("ingest", help="progressive ingestion from Hugging Face")
+    ingest.add_argument("--status", action="store_true")
+    ingest.add_argument("--start", action="store_true")
+    ingest.add_argument("--stop", action="store_true")
+    ingest.add_argument("--step", action="store_true")
+    ingest.add_argument("--source")
+    ingest.add_argument("--rows", type=int, default=20)
+    ingest.set_defaults(func=cmd_ingest)
 
     lab_verify = sub.add_parser("lab-verify", help="prove the lab is real Linux, with evidence")
     lab_verify.add_argument("--local", action="store_true",

@@ -658,6 +658,28 @@ def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = 
                 "data_dir": str(data_dir),
                 "total_mb": round(sum(sizes.values()) / 1024 / 1024, 2)}
 
+    @app.get("/api/ingest/status")
+    def ingest_status() -> Dict[str, Any]:
+        from ..ingest import pipeline
+        return pipeline.status(conn)
+
+    @app.post("/api/ingest/start")
+    def ingest_start(payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        from ..ingest import pipeline
+        source = (payload or {}).get("source")
+        return pipeline.start(conn, source)
+
+    @app.post("/api/ingest/step")
+    def ingest_step(payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        from ..ingest import pipeline
+        rows = int((payload or {}).get("rows", 20))
+        return pipeline.step(conn, rows_per_step=rows)
+
+    @app.post("/api/ingest/stop")
+    def ingest_stop() -> Dict[str, Any]:
+        from ..ingest import pipeline
+        return pipeline.stop(conn)
+
     @app.get("/api/activity")
     def activity_now(lang: str = "ar") -> Dict[str, Any]:
         from ..activity import snapshot

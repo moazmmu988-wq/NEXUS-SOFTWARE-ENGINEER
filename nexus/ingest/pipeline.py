@@ -1,0 +1,242 @@
+"""Progressive ingestion from places that publish data for models to learn from.
+
+How it behaves, and why:
+
+* Small slices on a schedule, never one giant download. One step pulls a few
+  hundred rows, splits them into readable chunks, indexes them in the knowledge
+  store and records exactly where it stopped, so it can resume after a restart.
+* A hard disk budget the user sets (4 GB by default). Before any pull it checks
+  the device really has that much free; if not, it refuses and says how much is
+  missing instead of filling the phone. It also stops when the store has grown
+  past the budget.
+* Hugging Face is the first source because it is the official dataset host with a
+  public API that needs no key. Kaggle and The Pile need accounts or enormous
+  downloads, so they are listed as known but not enabled.
+"""
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import threading
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from .. import config, db
+from ..knowledge_store import KnowledgeStore
+
+USER_AGENT = "NexusSoftwareEngineer/1.0 (+local ingest)"
+ROWS_API = "https://datasets-server.huggingface.co/rows"
+SPLITS_API = "https://datasets-server.huggingface.co/splits"
+DEFAULT_BUDGET_MB = 4096
+CHUNK_CHARS = 900
+
+DEFAULT_SOURCES: List[Dict] = [
+    {"key": "hf-wikitext", "name": "Hugging Face · wikitext (نصوص إنجليزية)",
+     "dataset": "Salesforce/wikitext", "config": "wikitext-2-raw-v1", "split": "train",
+     "text_field": "text", "license": "CC-BY-SA-3.0"},
+    {"key": "hf-python", "name": "Hugging Face · كود بايثون",
+     "dataset": "codeparrot/codeparrot-clean-valid", "config": "default", "split": "train",
+     "text_field": "content", "license": "permissive"},
+]
+
+_stop = threading.Event()
+_thread: Optional[threading.Thread] = None
+
+
+def ensure_tables(conn: sqlite3.Connection) -> None:
+    conn.execute("""CREATE TABLE IF NOT EXISTS ingest_jobs (
+        source_key   TEXT PRIMARY KEY,
+        dataset      TEXT NOT NULL,
+        config_name  TEXT NOT NULL,
+        split_name   TEXT NOT NULL,
+        offset_rows  INTEGER NOT NULL DEFAULT 0,
+        rows_done    INTEGER NOT NULL DEFAULT 0,
+        chunks_done  INTEGER NOT NULL DEFAULT 0,
+        bytes_done   INTEGER NOT NULL DEFAULT 0,
+        status       TEXT NOT NULL DEFAULT 'idle',
+        last_error   TEXT NOT NULL DEFAULT '',
+        updated_at   TEXT NOT NULL
+    )""")
+    conn.commit()
+
+
+def _get(url: str, timeout: int = 25) -> bytes:
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read(2_000_000)
+
+
+def discover_splits(dataset: str) -> List[Dict]:
+    """Ask Hugging Face which configs and splits this dataset actually has."""
+    data = json.loads(_get(f"{SPLITS_API}?dataset={urllib.parse.quote(dataset)}").decode())
+    return data.get("splits", [])
+
+
+def fetch_rows(dataset: str, config_name: str, split_name: str, offset: int,
+               length: int = 20) -> Dict:
+    query = urllib.parse.urlencode({"dataset": dataset, "config": config_name,
+                                    "split": split_name, "offset": offset, "length": length})
+    return json.loads(_get(f"{ROWS_API}?{query}").decode())
+
+
+def _chunks(text: str) -> List[str]:
+    text = re.sub(r"\s+\n", "\n", text or "")
+    text = re.sub(r"[ \t]+", " ", text)
+    pieces, buffer = [], ""
+    for paragraph in text.split("\n"):
+        paragraph = paragraph.strip()
+        if len(paragraph) < 40:
+            continue
+        if len(buffer) + len(paragraph) + 1 <= CHUNK_CHARS:
+            buffer = (buffer + " " + paragraph).strip()
+        else:
+            if len(buffer) > 120:
+                pieces.append(buffer)
+            buffer = paragraph
+    if len(buffer) > 120:
+        pieces.append(buffer)
+    return pieces
+
+
+def budget_state(conn: sqlite3.Connection) -> Dict:
+    import shutil
+    budget_mb = int(config.get("ingest", "budget_mb", DEFAULT_BUDGET_MB) or DEFAULT_BUDGET_MB)
+    usage = shutil.disk_usage(str(config.data_dir()))
+    knowledge_bytes = db.db_paths()["knowledge"].stat().st_size if db.db_paths()["knowledge"].exists() else 0
+    used_mb = round(knowledge_bytes / 1024 / 1024, 2)
+    free_mb = round(usage.free / 1024 / 1024, 1)
+    return {"budget_mb": budget_mb, "store_mb": used_mb, "free_mb": free_mb,
+            "within_budget": used_mb < budget_mb,
+            "can_start": free_mb >= budget_mb,
+            "shortfall_mb": round(max(0, budget_mb - free_mb), 1)}
+
+
+def start(conn: sqlite3.Connection, source_key: Optional[str] = None) -> Dict:
+    """Check the budget first, then mark the job runnable. Refuses when space is short."""
+    ensure_tables(conn)
+    state = budget_state(conn)
+    if not state["can_start"]:
+        return {"started": False,
+                "reason_ar": (f"مفيش مساحة كفاية: المطلوب {state['budget_mb']} ميجا، "
+                              f"المتاح {state['free_mb']} ميجا، الناقص {state['shortfall_mb']} ميجا. "
+                              "مش هبدأ وأملأ تليفونك."),
+                "budget": state}
+    sources = [s for s in DEFAULT_SOURCES if source_key is None or s["key"] == source_key]
+    for source in sources:
+        conn.execute(
+            """INSERT INTO ingest_jobs(source_key, dataset, config_name, split_name, updated_at)
+               VALUES(?,?,?,?,?) ON CONFLICT(source_key) DO UPDATE SET status='running',
+               updated_at=excluded.updated_at""",
+            (source["key"], source["dataset"], source["config"], source["split"], db.now()))
+    conn.commit()
+    _stop.clear()
+    return {"started": True, "sources": [s["key"] for s in sources], "budget": state}
+
+
+def stop(conn: sqlite3.Connection) -> Dict:
+    _stop.set()
+    ensure_tables(conn)
+    conn.execute("UPDATE ingest_jobs SET status='stopped', updated_at=? WHERE status='running'",
+                 (db.now(),))
+    conn.commit()
+    return {"stopped": True}
+
+
+def status(conn: sqlite3.Connection) -> Dict:
+    ensure_tables(conn)
+    rows = [dict(row) for row in conn.execute(
+        "SELECT * FROM ingest_jobs ORDER BY source_key").fetchall()]
+    state = budget_state(conn)
+    return {"jobs": rows, "budget": state, "running": any(r["status"] == "running" for r in rows),
+            "sources": DEFAULT_SOURCES,
+            "known_but_disabled": [
+                {"name": "Kaggle", "why_ar": "محتاج حساب ومفتاح، والتحميل بيتم من موقعهم مش API عام."},
+                {"name": "The Pile", "why_ar": "أكثر من 800 جيجا. مستحيل على تليفون."},
+            ]}
+
+
+def step(conn: sqlite3.Connection, source_key: Optional[str] = None,
+         rows_per_step: int = 20) -> Dict:
+    """Pull one small slice, index it, remember where we stopped."""
+    ensure_tables(conn)
+    state = budget_state(conn)
+    if not state["within_budget"]:
+        conn.execute("UPDATE ingest_jobs SET status='paused-budget', updated_at=?",
+                     (db.now(),))
+        conn.commit()
+        return {"pulled": 0, "stopped": "budget",
+                "reason_ar": f"وصلت للحد {state['budget_mb']} ميجا. وقفت."}
+
+    jobs = conn.execute(
+        "SELECT * FROM ingest_jobs WHERE status IN ('running','idle')" +
+        (" AND source_key=?" if source_key else "") +
+        " ORDER BY source_key", ((source_key,) if source_key else ())).fetchall()
+    if not jobs:
+        return {"pulled": 0, "reason_ar": "مفيش مهمة استيراد شغالة. ابدأ الأول."}
+
+    store = KnowledgeStore(conn)
+    report = {"sources": [], "pulled": 0, "chunks": 0}
+    for job in jobs:
+        source = next((s for s in DEFAULT_SOURCES if s["key"] == job["source_key"]), None)
+        if source is None:
+            continue
+        try:
+            payload = fetch_rows(source["dataset"], job["config_name"], job["split_name"],
+                                 job["offset_rows"], rows_per_step)
+        except Exception as exc:
+            conn.execute("UPDATE ingest_jobs SET status='error', last_error=?, updated_at=? "
+                         "WHERE source_key=?", (str(exc)[:300], db.now(), job["source_key"]))
+            conn.commit()
+            report["sources"].append({"source": job["source_key"], "error": str(exc)[:160]})
+            continue
+        rows = payload.get("rows", [])
+        batch: List[Dict] = []
+        for row in rows:
+            record = row.get("row", {})
+            text = record.get(source["text_field"]) or " ".join(
+                str(value) for value in record.values() if isinstance(value, str))
+            for chunk in _chunks(text):
+                batch.append({"title": f"{source['key']} · صف {row.get('row_idx', job['offset_rows'])}",
+                              "content": chunk, "kind": "ingested", "source_name": "Hugging Face",
+                              "license": source["license"],
+                              "url": f"https://huggingface.co/datasets/{source['dataset']}",
+                              "tier": "learned", "lang": "und", "tags": ["ingest", source["key"]]})
+        added = store.store_bulk(batch) if batch else 0
+        new_offset = job["offset_rows"] + len(rows)
+        conn.execute(
+            """UPDATE ingest_jobs SET offset_rows=?, rows_done=rows_done+?, chunks_done=chunks_done+?,
+               bytes_done=bytes_done+?, status=?, updated_at=? WHERE source_key=?""",
+            (new_offset, len(rows), added, sum(len(item["content"]) for item in batch),
+             "running" if rows else "done", db.now(), job["source_key"]))
+        conn.commit()
+        report["sources"].append({"source": job["source_key"], "rows": len(rows),
+                                  "chunks_added": added, "offset": new_offset})
+        report["pulled"] += len(rows)
+        report["chunks"] += added
+    return report
+
+
+def run_forever(conn: sqlite3.Connection, interval_seconds: int = 60,
+                rows_per_step: int = 20) -> None:
+    """Background loop: small pulls, stop at the budget, stop on request."""
+    while not _stop.is_set():
+        step(conn, rows_per_step=rows_per_step)
+        if _stop.wait(interval_seconds):
+            break
+
+
+def start_background(conn: sqlite3.Connection, interval_seconds: int = 60) -> Dict:
+    global _thread
+    started = start(conn)
+    if not started.get("started"):
+        return started
+    if _thread and _thread.is_alive():
+        return {"started": True, "already_running": True}
+    _thread = threading.Thread(target=run_forever, args=(conn, interval_seconds),
+                               daemon=True, name="nexus-ingest")
+    _thread.start()
+    return {"started": True, "background": True}
