@@ -67,7 +67,10 @@ def _first_sentences(text: str, limit: int = MAX_CHARS_PER_SOURCE) -> str:
         return text
     cut = text[:limit]
     end = max(cut.rfind(". "), cut.rfind("؟ "), cut.rfind("! "))
-    return cut[:end + 1] if end > 200 else cut
+    if end > 200:
+        return cut[:end + 1]
+    space = cut.rfind(" ")          # never stop mid-word
+    return cut[:space] + "…" if space > 200 else cut
 
 
 def query_variants(question: str) -> List[str]:

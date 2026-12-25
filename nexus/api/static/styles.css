@@ -291,3 +291,9 @@ a { color: var(--accent); }
 /* light/dark switch in the top bar */
 #theme-toggle { margin-inline-start: auto; }
 .suggestion-empty { display: block; }
+
+
+/* Mixed Arabic/English answers: each paragraph takes its direction from its own
+   first strong character, so copied English source text is not reordered. */
+.bubble p, .bubble li { unicode-bidi: plaintext; }
+.bubble { overflow-wrap: anywhere; }

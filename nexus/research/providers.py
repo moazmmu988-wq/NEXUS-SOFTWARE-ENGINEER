@@ -52,6 +52,15 @@ def _get(url: str, *, data: Optional[bytes] = None, headers: Optional[Dict] = No
         return response.read(400_000)
 
 
+def clip(text: str, limit: int = 4000) -> str:
+    """Cut at a word boundary so quoted source text never ends mid-word."""
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    space = cut.rfind(" ")
+    return (cut[:space] if space > limit * 0.5 else cut) + "…"
+
+
 def _json(url: str, **kwargs) -> Dict:
     return json.loads(_get(url, **kwargs).decode("utf-8", errors="replace"))
 
@@ -138,7 +147,7 @@ class WikipediaProvider(Provider):
             results.append(Evidence(
                 title=title,
                 url="https://" + wiki + ".wikipedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_")),
-                text=text[:4000], provider=self.key, license=self.license,
+                text=clip(text), provider=self.key, license=self.license,
                 snippet=text[:240]))
         return results
 
@@ -172,7 +181,7 @@ class StackExchangeProvider(Provider):
             if not body:
                 continue
             results.append(Evidence(
-                title=item.get("title", ""), url=item.get("link", ""), text=body[:4000],
+                title=item.get("title", ""), url=item.get("link", ""), text=clip(body),
                 provider=self.key, license=self.license, snippet=body[:240]))
         return results
 
@@ -232,7 +241,7 @@ class GeminiProvider(Provider):
         if not text.strip():
             return []
         return [Evidence(title=f"Gemini research: {query[:60]}",
-                         url="https://generativelanguage.googleapis.com", text=text.strip()[:4000],
+                         url="https://generativelanguage.googleapis.com", text=clip(text.strip()),
                          provider=self.key, license="provider-output", snippet=text[:240])]
 
     def probe(self, settings: Optional[Dict] = None) -> Dict:
