@@ -80,3 +80,29 @@ def test_training_stop_is_a_flag_not_a_kill():
     assert STOP_TRAINING.is_set()
     STOP_TRAINING.clear()
     assert not STOP_TRAINING.is_set()
+
+
+def test_phone_shaped_disk_uses_the_data_partition(seeded, monkeypatch):
+    """His phone: / and tmpfs are small, the data partition has hundreds of GB."""
+    import shutil as real_shutil
+    from nexus import health
+
+    big = 495 * 1024 ** 3
+    small = 2903 * 1024 ** 2
+
+    class Usage:
+        def __init__(self, total, used, free):
+            self.total, self.used, self.free = total, used, free
+
+    def fake_usage(path):
+        if str(path).startswith("/storage") or str(path).endswith("nexus") or "/home" in str(path):
+            return Usage(big, 0, big)
+        return Usage(small, 0, small)
+
+    monkeypatch.setattr(real_shutil, "disk_usage", fake_usage)
+    measured = health.disk_usage()
+    assert measured["free"] >= big, "must measure the large data partition"
+    state = pipeline.budget_state(seeded)
+    assert state["can_start"] is True
+    assert state["free_gb"] > 100
+    assert state["shortfall_mb"] == 0
