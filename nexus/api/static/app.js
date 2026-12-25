@@ -14,7 +14,7 @@ const I18N = {
     run_cycle: "تشغيل دورة تعلّم الآن", recent_cycles: "آخر الدورات",
     resume: "استكمال من آخر نقطة", start_training: "ابدأ التدريب",
     training_note: "التدريب يقرأ الطبقة المخزّنة فقط. قراءة الملفات ليست تدريباً.",
-    runs: "سجل التجارب", teacher: "المعلّم المحلي", project_name: "اسم المشروع",
+    runs: "سجل التجارب", teacher: "المعلّم المحلي", curriculum: "المنهج (عشرون قاموساً)", project_name: "اسم المشروع",
     project_request: "اطلب مشروعاً: أريد API لإدارة المهام مع إضافة وعرض وبحث",
     create_run: "إنشاء وتشغيل", run: "تشغيل", inbox: "مجلد الاستلام",
     ingest_now: "استلام الملفات الآن", backup: "النسخ الاحتياطي",
@@ -39,7 +39,7 @@ const I18N = {
     run_cycle: "Run a learning cycle now", recent_cycles: "Recent cycles",
     resume: "Resume from checkpoint", start_training: "Start training",
     training_note: "Training reads the stored tier only. Reading files is not training.",
-    runs: "Training runs", teacher: "Local teacher", project_name: "Project name",
+    runs: "Training runs", teacher: "Local teacher", curriculum: "Curriculum (twenty dictionaries)", project_name: "Project name",
     project_request: "Ask for a project: an API for tasks with add, list and search",
     create_run: "Create and run", run: "Run", inbox: "Inbox folder",
     ingest_now: "Ingest files now", backup: "Backup",
@@ -495,7 +495,23 @@ $("rebuild-btn").addEventListener("click", async () => {
   loadMemory();
 });
 
+async function loadCurriculum() {
+  const data = await api("/api/curriculum");
+  const list = $("curriculum-list");
+  if (!list) return;
+  list.innerHTML = "";
+  for (const dictionary of data.dictionaries || []) {
+    const name = state.lang === "ar" ? dictionary.name_ar : dictionary.name_en;
+    list.appendChild(card(`${name} · ${dictionary.entries}`,
+      `${dictionary.id} · levels ${(dictionary.levels || []).join(", ") || "-"}` +
+      (dictionary.thin ? " · رقيق" : ""), ""));
+  }
+  list.appendChild(card(`الإجمالي: ${data.dictionary_entries} مدخلاً في ${(data.dictionaries || []).length} قاموساً`,
+    `${data.bytes} bytes · ${data.lessons} دروس`, ""));
+}
+
 async function loadSources() {
+  loadCurriculum();
   const data = await api("/api/sources");
   const list = $("sources-list");
   list.innerHTML = "";

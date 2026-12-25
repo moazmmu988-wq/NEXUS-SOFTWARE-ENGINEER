@@ -6,8 +6,14 @@ from nexus.lexicon import LexiconImporter
 def test_curriculum_is_bilingual_and_installable(conn):
     curriculum = Curriculum()
     stats = curriculum.stats()
-    assert stats["dictionary_entries"] >= 140
+    assert stats["dictionary_entries"] >= 165
     assert stats["lessons"] >= 12
+    assert len(stats["dictionaries"]) == 20
+    assert sum(d["entries"] for d in stats["dictionaries"]) == stats["dictionary_entries"]
+    # every dictionary is its own file and is counted independently
+    ids = {d["id"] for d in stats["dictionaries"]}
+    assert "01-python" in ids and "20-general" in ids
+    assert stats["thin_dictionaries"]  # honest: some domains are still thin
     entries = curriculum.entries()
     for key in ("term_ar", "term_en", "definition_short", "explanation_long",
                 "explanation_simple", "definition_short_en", "explanation_long_en",

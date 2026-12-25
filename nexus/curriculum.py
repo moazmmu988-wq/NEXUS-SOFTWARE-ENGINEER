@@ -28,6 +28,32 @@ SOURCE_NAME = "NEXUS curriculum"
 FRONT = re.compile(r"^---\n(.*?)\n---\n", re.DOTALL)
 
 
+DICTIONARIES = [
+    ("01-python", "بايثون", "Python"),
+    ("02-html", "أساسيات الويب HTML", "HTML"),
+    ("03-css", "CSS والتخطيط", "CSS and layout"),
+    ("04-javascript", "جافاسكربت", "JavaScript"),
+    ("05-git", "Git وإدارة الإصدارات", "Git and version control"),
+    ("06-sql", "SQL وقواعد البيانات", "SQL and databases"),
+    ("07-linux", "لينكس و Termux", "Linux and Termux"),
+    ("08-ai", "الذكاء الاصطناعي والتعلّم الآلي", "AI and machine learning"),
+    ("09-security", "الأمن", "Security"),
+    ("10-android", "أندرويد", "Android"),
+    ("11-algorithms", "الخوارزميات", "Algorithms"),
+    ("12-data-structures", "هياكل البيانات", "Data structures"),
+    ("13-networking", "الشبكات", "Networking"),
+    ("14-http-apis", "HTTP وواجهات البرمجة", "HTTP and APIs"),
+    ("15-testing", "الاختبارات", "Testing"),
+    ("16-deployment", "النشر والتغليف", "Deployment and packaging"),
+    ("17-regex", "التعبيرات النمطية", "Regular expressions"),
+    ("18-files-formats", "الملفات والصيغ والإعدادات", "Files, formats and configuration"),
+    ("19-cli-tools", "سطر الأوامر وأدوات الصدفة", "Command line and shell tools"),
+    ("20-general", "مفاهيم برمجية عامة", "General programming concepts"),
+]
+DICTIONARY_NAMES = {key: {"ar": ar, "en": en} for key, ar, en in DICTIONARIES}
+THIN_THRESHOLD = 5
+
+
 def default_root() -> Path:
     return Path(__file__).resolve().parent.parent / "curriculum"
 
@@ -50,20 +76,37 @@ class Curriculum:
         self.root = Path(root) if root else default_root()
 
     # -- reading ----------------------------------------------------------
+    def dictionary_files(self) -> List[Path]:
+        folder = self.root / "dictionaries"
+        if folder.exists():
+            files = sorted(folder.glob("*.jsonl"))
+            if files:
+                return files
+        legacy = self.root / "dictionary.jsonl"
+        return [legacy] if legacy.exists() else []
+
     def entries(self) -> List[Dict]:
-        path = self.root / "dictionary.jsonl"
-        if not path.exists():
-            return []
-        out = []
-        for line in path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                out.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
+        """Every entry from every dictionary file, tagged with its dictionary."""
+        out: List[Dict] = []
+        for path in self.dictionary_files():
+            dictionary_id = path.stem
+            for line in path.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                entry.setdefault("dictionary", dictionary_id)
+                out.append(entry)
         return out
+
+    def entries_by_dictionary(self) -> Dict[str, List[Dict]]:
+        grouped: Dict[str, List[Dict]] = {}
+        for entry in self.entries():
+            grouped.setdefault(entry.get("dictionary", "legacy"), []).append(entry)
+        return grouped
 
     def lessons(self) -> List[Lesson]:
         lessons: List[Lesson] = []
@@ -97,6 +140,21 @@ class Curriculum:
     def stats(self) -> Dict:
         entries = self.entries()
         lessons = self.lessons()
+        grouped = self.entries_by_dictionary()
+        dictionaries = []
+        for key, ar, en in DICTIONARIES:
+            items = grouped.get(key, [])
+            levels = sorted({int(e.get("level", 1)) for e in items})
+            dictionaries.append({
+                "id": key, "name_ar": ar, "name_en": en, "entries": len(items),
+                "levels": levels, "thin": len(items) < THIN_THRESHOLD,
+            })
+        for key, items in grouped.items():
+            if key not in {d["id"] for d in dictionaries}:
+                dictionaries.append({"id": key, "name_ar": key, "name_en": key,
+                                     "entries": len(items),
+                                     "levels": sorted({int(e.get("level", 1)) for e in items}),
+                                     "thin": len(items) < THIN_THRESHOLD})
         levels: Dict[int, int] = {}
         for entry in entries:
             levels[int(entry.get("level", 1))] = levels.get(int(entry.get("level", 1)), 0) + 1
@@ -106,6 +164,8 @@ class Curriculum:
             "root": str(self.root),
             "bytes": self.size_bytes(),
             "dictionary_entries": len(entries),
+            "dictionaries": dictionaries,
+            "thin_dictionaries": [d["id"] for d in dictionaries if d["thin"]],
             "lessons": len(lessons),
             "topics": sorted({e.get("category", "") for e in entries} | {l.topic for l in lessons}),
             "levels": dict(sorted(levels.items())),
@@ -141,6 +201,8 @@ class Curriculum:
                 body += f"\nمثال:\n{entry['example']}\n"
             if entry.get("exercise"):
                 body += f"\nتمرين: {entry['exercise']}\n"
+            dictionary_id = entry.get("dictionary", "legacy")
+            dictionary_name = DICTIONARY_NAMES.get(dictionary_id, {}).get("ar", dictionary_id)
             kid = store.store_item(
                 title=f"مصطلح: {entry.get('term_ar','')} / {term}", content=body,
                 source_name=SOURCE_NAME,
@@ -170,7 +232,10 @@ class Curriculum:
         entries = self.entries()
         if topic:
             matched = [e for e in entries
-                       if topic.lower() in (e.get("category", "") + " " + e.get("term", "")).lower()]
+                       if topic.lower() in (str(e.get("dictionary", "")) + " " +
+                                            str(e.get("category", "")) + " " +
+                                            str(e.get("term_en", "")) + " " +
+                                            str(e.get("term_ar", ""))).lower()]
             if matched:
                 entries = matched
         if level is not None:

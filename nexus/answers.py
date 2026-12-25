@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional
 
 from . import db
+from .compose import Composer
 from .curriculum import Curriculum
 from .research.engine import query_terms
 
@@ -108,9 +109,11 @@ class CorpusIndex:
 
 
 class Answerer:
-    def __init__(self, conn: sqlite3.Connection, index: Optional[CorpusIndex] = None):
+    def __init__(self, conn: sqlite3.Connection, index: Optional[CorpusIndex] = None,
+                 composer: Optional[Composer] = None):
         self.conn = conn
         self.index = index or CorpusIndex()
+        self.composer = composer or Composer()
 
     # -- public -----------------------------------------------------------
     def answer(self, question: str, limit: int = 4, lang: str = "ar") -> Dict:
@@ -127,7 +130,7 @@ class Answerer:
 
         entry = self.index.lookup(question)
         if entry is not None:
-            return self._from_entry(entry, lang)
+            return self._from_entry(entry, lang, question)
 
         hits = self._search(question, limit=limit)
         if hits:
@@ -180,7 +183,7 @@ class Answerer:
         return self._reply("\n".join(lines), sources, bool(rows), "stored-summary")
 
     # -- corpus entry -----------------------------------------------------
-    def _from_entry(self, entry: Dict, lang: str = "ar") -> Dict:
+    def _from_entry(self, entry: Dict, lang: str = "ar", question: str = "") -> Dict:
         if lang == "en":
             parts = [f"**{entry.get('term_en','')} / {entry.get('term_ar','')}**",
                      f"Short definition: {entry.get('definition_short_en','')}",
@@ -207,7 +210,20 @@ class Answerer:
                   "url": f"curriculum://dictionary/{entry.get('id','')}",
                   "file": "curriculum/dictionary.jsonl", "tier": "stored",
                   "kind": "corpus-entry", "item_id": None}
-        return self._reply("\n\n".join(parts), [source], True, "corpus-entry")
+        reference = "\n\n".join(parts)
+        composition = self.composer.compose(
+            question, [{"title": f"{entry.get('term_en','')} / {entry.get('term_ar','')}",
+                        "body": entry.get("explanation_long", "") + "\n" + entry.get("explanation_simple", "")}],
+            reference, [source])
+        reply = self._reply(composition.text, [source], True, "corpus-entry")
+        reply["composed_by"] = composition.origin
+        reply["gate"] = composition.gate
+        reply["grounding"] = composition.grounding
+        if composition.origin == "reference":
+            reply["note"] = ("النواة لم تُنتج صياغة أفضل من المرجع، فالمعروض نص المرجع نفسه"
+                             if lang == "ar" else
+                             "The nucleus did not beat the reference, so the reference text is shown")
+        return reply
 
     # -- store search -----------------------------------------------------
     def _search(self, question: str, limit: int = 4) -> List[Hit]:

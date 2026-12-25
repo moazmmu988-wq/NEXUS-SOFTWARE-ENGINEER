@@ -230,6 +230,12 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id);
 
+CREATE TABLE IF NOT EXISTS drafts (
+    conversation_id INTEGER PRIMARY KEY,
+    text            TEXT NOT NULL DEFAULT '',
+    updated_at      TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS settings (
     key           TEXT PRIMARY KEY,
     value         TEXT NOT NULL
@@ -253,7 +259,7 @@ CONCERN_TABLES = {
     "knowledge": {"sources", "fetches", "knowledge_items", "knowledge_fts", "validation_events"},
     "training": {"training_runs", "checkpoints", "model_versions", "evals"},
     "app": {"learning_cycles", "projects", "tasks", "task_logs", "lab_runs", "settings",
-            "conversations", "messages"},
+            "conversations", "messages", "drafts"},
 }
 CONCERN_FILES = {"knowledge": "knowledge.db", "training": "training.db", "app": "app.db"}
 
@@ -388,6 +394,11 @@ MIGRATIONS = {
         "file_path": "TEXT NOT NULL DEFAULT ''",
         "tier": "TEXT NOT NULL DEFAULT 'learned'",
         "parent_id": "INTEGER",
+    },
+    "projects": {
+        "review_status": "TEXT NOT NULL DEFAULT 'none'",
+        "review_comments": "TEXT NOT NULL DEFAULT ''",
+        "reviewed_at": "TEXT NOT NULL DEFAULT ''",
     },
 }
 
@@ -808,6 +819,46 @@ def list_lab_runs(conn: sqlite3.Connection, limit: int = 20) -> List[sqlite3.Row
     return conn.execute("SELECT * FROM lab_runs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
 
 
+def save_draft(conn, conversation_id: int, text: str) -> None:
+    conn.execute(
+        """INSERT INTO drafts (conversation_id, text, updated_at) VALUES (?,?,?)
+           ON CONFLICT(conversation_id) DO UPDATE SET text=excluded.text,
+           updated_at=excluded.updated_at""",
+        (conversation_id, text, now()))
+    conn.commit()
+
+
+def get_draft(conn, conversation_id: int) -> str:
+    row = conn.execute("SELECT text FROM drafts WHERE conversation_id=?",
+                       (conversation_id,)).fetchone()
+    return row["text"] if row else ""
+
+
+def delete_knowledge(conn, knowledge_id: int) -> Dict:
+    row = conn.execute("SELECT file_path, title FROM knowledge_items WHERE id=?",
+                       (knowledge_id,)).fetchone()
+    if row is None:
+        return {"deleted": False}
+    path = row["file_path"]
+    conn.execute("DELETE FROM knowledge_items WHERE id=?", (knowledge_id,))
+    conn.commit()
+    removed_file = False
+    if path:
+        from pathlib import Path
+        try:
+            Path(path).unlink()
+            removed_file = True
+        except OSError:
+            removed_file = False
+    return {"deleted": True, "title": row["title"], "file_removed": removed_file}
+
+
+def set_project_review(conn, project_id: int, status: str, comments: str = "") -> None:
+    conn.execute("UPDATE projects SET review_status=?, review_comments=?, reviewed_at=?, updated_at=? WHERE id=?",
+                 (status, comments, now(), now(), project_id))
+    conn.commit()
+
+
 # --------------------------------------------------------------------------
 # settings / backup
 # --------------------------------------------------------------------------
@@ -886,7 +937,7 @@ def list_messages(conn, conversation_id: int, limit: int = 200):
 
 BACKUP_TABLES = ("sources", "knowledge_items", "training_runs", "checkpoints",
                  "model_versions", "evals", "learning_cycles", "projects", "tasks", "settings",
-                 "conversations", "messages")
+                 "conversations", "messages", "drafts")
 
 
 def export_backup(conn: sqlite3.Connection, path: Path) -> Dict[str, int]:
