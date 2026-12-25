@@ -30,6 +30,16 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "port": 8000,
         "workers": 1,
     },
+    "ui": {
+        "theme": "dark",
+        "default_lang": "ar",
+        "persist_conversations": True,
+        "stream_answers": True,
+        "show_sources": True,
+        "allow_upload": True,
+        "allow_project_download": True,
+        "show_retrieval_trace": True,
+    },
     "model": {
         "vocab_size": 2048,
         "context_len": 128,

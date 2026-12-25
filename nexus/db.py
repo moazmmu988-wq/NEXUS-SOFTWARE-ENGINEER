@@ -210,6 +210,26 @@ CREATE TABLE IF NOT EXISTS lab_runs (
     stderr        TEXT NOT NULL DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS conversations (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    title         TEXT NOT NULL DEFAULT 'محادثة جديدة',
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL,
+    archived      INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id INTEGER REFERENCES conversations(id) ON DELETE CASCADE,
+    role            TEXT NOT NULL,
+    content         TEXT NOT NULL,
+    sources_json    TEXT NOT NULL DEFAULT '[]',
+    attachments_json TEXT NOT NULL DEFAULT '[]',
+    route           TEXT NOT NULL DEFAULT '',
+    created_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id);
+
 CREATE TABLE IF NOT EXISTS settings (
     key           TEXT PRIMARY KEY,
     value         TEXT NOT NULL
@@ -232,7 +252,8 @@ CREATE TABLE IF NOT EXISTS settings (
 CONCERN_TABLES = {
     "knowledge": {"sources", "fetches", "knowledge_items", "knowledge_fts", "validation_events"},
     "training": {"training_runs", "checkpoints", "model_versions", "evals"},
-    "app": {"learning_cycles", "projects", "tasks", "task_logs", "lab_runs", "settings"},
+    "app": {"learning_cycles", "projects", "tasks", "task_logs", "lab_runs", "settings",
+            "conversations", "messages"},
 }
 CONCERN_FILES = {"knowledge": "knowledge.db", "training": "training.db", "app": "app.db"}
 
@@ -809,8 +830,63 @@ def get_setting(conn: sqlite3.Connection, key: str, default: Any = None) -> Any:
         return default
 
 
+# --------------------------------------------------------------------------
+# conversations
+# --------------------------------------------------------------------------
+
+def create_conversation(conn, title: str = "محادثة جديدة") -> int:
+    conn.execute("INSERT INTO conversations (title, created_at, updated_at) VALUES (?,?,?)",
+                 (title[:120], now(), now()))
+    conn.commit()
+    return conn.execute("SELECT id FROM conversations ORDER BY id DESC LIMIT 1").fetchone()["id"]
+
+
+def list_conversations(conn, limit: int = 50):
+    return conn.execute(
+        """SELECT c.*, (SELECT COUNT(*) FROM messages m WHERE m.conversation_id=c.id) AS message_count
+           FROM conversations c WHERE c.archived=0 ORDER BY c.updated_at DESC LIMIT ?""",
+        (limit,)).fetchall()
+
+
+def get_conversation(conn, conversation_id: int):
+    return conn.execute("SELECT * FROM conversations WHERE id=?", (conversation_id,)).fetchone()
+
+
+def rename_conversation(conn, conversation_id: int, title: str) -> bool:
+    cur = conn.execute("UPDATE conversations SET title=?, updated_at=? WHERE id=?",
+                       (title[:120], now(), conversation_id))
+    conn.commit()
+    return cur.rowcount > 0
+
+
+def delete_conversation(conn, conversation_id: int) -> bool:
+    conn.execute("DELETE FROM messages WHERE conversation_id=?", (conversation_id,))
+    cur = conn.execute("DELETE FROM conversations WHERE id=?", (conversation_id,))
+    conn.commit()
+    return cur.rowcount > 0
+
+
+def add_message(conn, conversation_id: int, role: str, content: str, *,
+                sources=None, attachments=None, route: str = "") -> int:
+    conn.execute(
+        """INSERT INTO messages (conversation_id, role, content, sources_json, attachments_json,
+                                 route, created_at) VALUES (?,?,?,?,?,?,?)""",
+        (conversation_id, role, content, json.dumps(sources or [], ensure_ascii=False),
+         json.dumps(attachments or [], ensure_ascii=False), route, now()))
+    conn.execute("UPDATE conversations SET updated_at=? WHERE id=?", (now(), conversation_id))
+    conn.commit()
+    return conn.execute("SELECT id FROM messages ORDER BY id DESC LIMIT 1").fetchone()["id"]
+
+
+def list_messages(conn, conversation_id: int, limit: int = 200):
+    return conn.execute(
+        "SELECT * FROM messages WHERE conversation_id=? ORDER BY id LIMIT ?",
+        (conversation_id, limit)).fetchall()
+
+
 BACKUP_TABLES = ("sources", "knowledge_items", "training_runs", "checkpoints",
-                 "model_versions", "evals", "learning_cycles", "projects", "tasks", "settings")
+                 "model_versions", "evals", "learning_cycles", "projects", "tasks", "settings",
+                 "conversations", "messages")
 
 
 def export_backup(conn: sqlite3.Connection, path: Path) -> Dict[str, int]:

@@ -12,8 +12,12 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+import base64
+import io
+import zipfile
+
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -33,6 +37,20 @@ STATIC_DIR = Path(__file__).parent / "static"
 class Question(BaseModel):
     question: str
     lang: str = "ar"
+
+
+class MessageIn(BaseModel):
+    content: str
+    lang: str = "ar"
+
+
+class ConversationIn(BaseModel):
+    title: Optional[str] = None
+
+
+class UploadIn(BaseModel):
+    filename: str
+    content_base64: str
 
 
 class ResearchRequest(BaseModel):
@@ -117,6 +135,135 @@ def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = 
     @app.post("/api/chat")
     def chat(payload: Question) -> Dict[str, Any]:
         return runtime.ask(payload.question, lang=payload.lang)
+
+    # -- ui config ------------------------------------------------------
+    @app.get("/api/ui-config")
+    def ui_config() -> Dict[str, Any]:
+        return {"ui": cfg.get("ui", {}), "version": __version__,
+                "name": cfg["app"]["name"]}
+
+    # -- conversations --------------------------------------------------
+    def _message_dict(row) -> Dict[str, Any]:
+        return {"id": row["id"], "role": row["role"], "content": row["content"],
+                "sources": json.loads(row["sources_json"] or "[]"),
+                "attachments": json.loads(row["attachments_json"] or "[]"),
+                "route": row["route"], "created_at": row["created_at"]}
+
+    @app.get("/api/conversations")
+    def conversations() -> Dict[str, Any]:
+        return {"conversations": [dict(row) for row in db.list_conversations(conn)]}
+
+    @app.post("/api/conversations")
+    def new_conversation(payload: Optional[ConversationIn] = None) -> Dict[str, Any]:
+        title = (payload.title if payload and payload.title else "محادثة جديدة")
+        return {"id": db.create_conversation(conn, title)}
+
+    @app.get("/api/conversations/{conversation_id}")
+    def conversation(conversation_id: int) -> Dict[str, Any]:
+        row = db.get_conversation(conn, conversation_id)
+        if row is None:
+            raise HTTPException(404, "conversation not found")
+        return {"conversation": dict(row),
+                "messages": [_message_dict(m) for m in db.list_messages(conn, conversation_id)]}
+
+    @app.delete("/api/conversations/{conversation_id}")
+    def drop_conversation(conversation_id: int) -> Dict[str, Any]:
+        if not db.delete_conversation(conn, conversation_id):
+            raise HTTPException(404, "conversation not found")
+        return {"deleted": conversation_id}
+
+    @app.post("/api/conversations/{conversation_id}/messages")
+    def post_message(conversation_id: int, payload: MessageIn) -> Dict[str, Any]:
+        if db.get_conversation(conn, conversation_id) is None:
+            raise HTTPException(404, "conversation not found")
+        existing = db.list_messages(conn, conversation_id, limit=1)
+        db.add_message(conn, conversation_id, "user", payload.content)
+        if not existing:
+            title = payload.content.strip().splitlines()[0][:60] or "محادثة جديدة"
+            db.rename_conversation(conn, conversation_id, title)
+        result = runtime.ask(payload.content, lang=payload.lang)
+        attachments = [{"name": (source.get("file") or "").split("/")[-1],
+                        "path": source.get("file") or "",
+                        "kind": source.get("kind") or "", "title": source.get("title") or ""}
+                       for source in result.get("sources", []) if source.get("file")]
+        message_id = db.add_message(conn, conversation_id, "assistant", result["answer"],
+                                    sources=result.get("sources", []),
+                                    attachments=attachments, route=result.get("route", ""))
+        row = conn.execute("SELECT * FROM messages WHERE id=?", (message_id,)).fetchone()
+        return {"message": _message_dict(row), "result": result}
+
+    @app.get("/api/chat/stream")
+    def chat_stream(question: str, lang: str = "ar", conversation_id: Optional[int] = None):
+        """Server-sent events: the answer is computed, then sent in chunks."""
+        result = runtime.ask(question, lang=lang)
+        if conversation_id:
+            db.add_message(conn, conversation_id, "user", question)
+            db.add_message(conn, conversation_id, "assistant", result["answer"],
+                           sources=result.get("sources", []), route=result.get("route", ""))
+        text = result["answer"]
+
+        def events():
+            step = 24
+            for start in range(0, len(text), step):
+                payload = json.dumps({"delta": text[start:start + step]}, ensure_ascii=False)
+                yield f"data: {payload}\n\n"
+            yield "data: " + json.dumps({"done": True, "sources": result.get("sources", []),
+                                         "route": result.get("route", "")},
+                                        ensure_ascii=False) + "\n\n"
+
+        return StreamingResponse(events(), media_type="text/event-stream")
+
+    # -- files ----------------------------------------------------------
+    def _safe_path(raw: str) -> Path:
+        base = config.data_dir().resolve()
+        target = Path(raw).expanduser().resolve()
+        if base not in target.parents and target != base:
+            raise HTTPException(403, "path is outside the NEXUS data directory")
+        if not target.exists() or not target.is_file():
+            raise HTTPException(404, "file not found")
+        return target
+
+    @app.get("/api/files")
+    def download_file(path: str):
+        target = _safe_path(path)
+        return FileResponse(str(target), filename=target.name)
+
+    @app.post("/api/upload")
+    def upload(payload: UploadIn) -> Dict[str, Any]:
+        if not cfg.get("ui", {}).get("allow_upload", True):
+            raise HTTPException(403, "upload is disabled in settings")
+        name = Path(payload.filename).name
+        if not name:
+            raise HTTPException(400, "filename is required")
+        try:
+            raw = base64.b64decode(payload.content_base64, validate=True)
+        except Exception:
+            raise HTTPException(400, "content_base64 is not valid base64")
+        if len(raw) > 2_000_000:
+            raise HTTPException(413, "file is larger than 2 MB")
+        target = store.inbox_dir / name
+        target.write_bytes(raw)
+        return {"saved": str(target), "name": name, "bytes": len(raw)}
+
+    @app.get("/api/projects/{project_id}/download")
+    def download_project(project_id: int) -> Any:
+        if not cfg.get("ui", {}).get("allow_project_download", True):
+            raise HTTPException(403, "project download is disabled in settings")
+        project = db.get_project(conn, project_id)
+        if project is None:
+            raise HTTPException(404, "project not found")
+        root = Path(project["root_path"])
+        if not root.exists():
+            raise HTTPException(404, "project files are gone")
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path in root.rglob("*"):
+                if path.is_file() and ".git" not in path.parts:
+                    archive.write(path, path.relative_to(root))
+        buffer.seek(0)
+        filename = f"{project['name']}.zip"
+        return StreamingResponse(buffer, media_type="application/zip",
+                                 headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
     # -- knowledge ------------------------------------------------------
     @app.get("/api/knowledge")

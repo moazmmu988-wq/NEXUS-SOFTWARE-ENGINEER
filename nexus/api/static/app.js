@@ -1,45 +1,62 @@
-// NEXUS SOFTWARE ENGINEER - dashboard logic. Everything shown here comes from
-// /api/*; nothing is fabricated client-side.
-const $ = (id) => document.getElementById(id);
+// NEXUS dashboard - plain JavaScript, no build step, no framework.
+// Every value shown comes from /api/*; nothing is fabricated here.
 
 const I18N = {
-  ar: {subtitle: "مساعد هندسي محلي يعمل على الهاتف", tab_chat: "المحادثة", tab_memory: "الذاكرة",
-       tab_sources: "المصادر", tab_learning: "التعلّم", tab_training: "التدريب",
-       tab_models: "النماذج", tab_projects: "المشاريع", tab_lab: "المختبر",
-       tab_settings: "الإعدادات", send: "إرسال",
-       chat_placeholder: "اسأل: ماذا تعلمت؟ ومن أي مصدر؟", sources: "المصادر",
-       toggle: "English"},
-  en: {subtitle: "A local engineering assistant running on your phone", tab_chat: "Chat",
-       tab_memory: "Memory", tab_sources: "Sources", tab_learning: "Learning",
-       tab_training: "Training", tab_models: "Models", tab_projects: "Projects",
-       tab_lab: "Lab", tab_settings: "Settings", send: "Send",
-       chat_placeholder: "Ask: what did you learn, and from where?",
-       sources: "Sources", toggle: "العربية"},
+  ar: {
+    new_chat: "محادثة جديدة", conversations: "المحادثات", workspace: "مساحة العمل",
+    nav_memory: "الذاكرة", nav_sources: "المصادر", nav_learning: "التعلّم",
+    nav_training: "التدريب", nav_models: "النماذج", nav_projects: "المشاريع",
+    nav_lab: "المختبر", nav_settings: "الإعدادات", status: "الحالة",
+    ask_placeholder: "اسأل NEXUS: ما هي القائمة في بايثون؟", send: "إرسال",
+    attach: "إرفاق ملف", search_memory: "ابحث في الذاكرة", search: "بحث",
+    rebuild: "إعادة بناء الفهرس", research_placeholder: "موضوع للبحث في المصادر الرسمية",
+    research: "بحث وتعلّم", registered_sources: "المصادر المسجّلة",
+    run_cycle: "تشغيل دورة تعلّم الآن", recent_cycles: "آخر الدورات",
+    resume: "استكمال من آخر نقطة", start_training: "ابدأ التدريب",
+    training_note: "التدريب يقرأ الطبقة المخزّنة فقط. قراءة الملفات ليست تدريباً.",
+    runs: "سجل التجارب", teacher: "المعلّم المحلي", project_name: "اسم المشروع",
+    project_request: "اطلب مشروعاً: أريد API لإدارة المهام مع إضافة وعرض وبحث",
+    create_run: "إنشاء وتشغيل", run: "تشغيل", inbox: "مجلد الاستلام",
+    ingest_now: "استلام الملفات الآن", backup: "النسخ الاحتياطي",
+    export: "تصدير قاعدة المعرفة", import: "استيراد",
+    empty_title: "اسأل عن أي شيء في المنهج", sources: "المصادر",
+    copy: "نسخ", copied: "تم النسخ", download: "تنزيل", you: "أنت", nexus: "NEXUS",
+    thinking: "جارٍ البحث في المخزن…", toggle: "English",
+    no_answer: "لا أعرف", delete: "حذف", download_project: "تنزيل المشروع",
+    uploaded: "رُفع إلى مجلد الاستلام", suggestions: ["ما هي القائمة في بايثون؟",
+      "اشرح git branch", "ماذا تعرف؟", "ماذا تعلمت ومن أي مصدر؟"],
+  },
+  en: {
+    new_chat: "New chat", conversations: "Conversations", workspace: "Workspace",
+    nav_memory: "Memory", nav_sources: "Sources", nav_learning: "Learning",
+    nav_training: "Training", nav_models: "Models", nav_projects: "Projects",
+    nav_lab: "Lab", nav_settings: "Settings", status: "Status",
+    ask_placeholder: "Ask NEXUS: what is a list in Python?", send: "Send",
+    attach: "Attach file", search_memory: "Search memory", search: "Search",
+    rebuild: "Rebuild index", research_placeholder: "Topic to research in official sources",
+    research: "Research and learn", registered_sources: "Registered sources",
+    run_cycle: "Run a learning cycle now", recent_cycles: "Recent cycles",
+    resume: "Resume from checkpoint", start_training: "Start training",
+    training_note: "Training reads the stored tier only. Reading files is not training.",
+    runs: "Training runs", teacher: "Local teacher", project_name: "Project name",
+    project_request: "Ask for a project: an API for tasks with add, list and search",
+    create_run: "Create and run", run: "Run", inbox: "Inbox folder",
+    ingest_now: "Ingest files now", backup: "Backup",
+    export: "Export knowledge database", import: "Import",
+    empty_title: "Ask anything in the curriculum", sources: "Sources",
+    copy: "Copy", copied: "Copied", download: "Download", you: "You", nexus: "NEXUS",
+    thinking: "Searching the store…", toggle: "العربية",
+    no_answer: "I don't know", delete: "Delete", download_project: "Download project",
+    uploaded: "uploaded to the inbox", suggestions: ["What is a list in Python?",
+      "Explain git branch", "What do you know?", "What did you learn, and from where?"],
+  },
 };
-let LANG = localStorage.getItem("nexus-lang") || "ar";
 
-function applyLang() {
-  const dict = I18N[LANG];
-  document.documentElement.lang = LANG;
-  document.documentElement.dir = LANG === "ar" ? "rtl" : "ltr";
-  document.querySelectorAll("[data-i18n]").forEach((el) => {
-    const key = el.dataset.i18n;
-    if (dict[key]) el.textContent = dict[key];
-  });
-  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
-    const key = el.dataset.i18nPlaceholder;
-    if (dict[key]) el.placeholder = dict[key];
-  });
-  const toggle = $("lang-toggle");
-  if (toggle) toggle.textContent = dict.toggle;
-}
+const $ = (id) => document.getElementById(id);
+const state = { lang: localStorage.getItem("nexus-lang") || "ar", ui: {}, conversations: [],
+                currentId: null, pendingFiles: [] };
 
-document.addEventListener("DOMContentLoaded", applyLang);
-$("lang-toggle").addEventListener("click", () => {
-  LANG = LANG === "ar" ? "en" : "ar";
-  localStorage.setItem("nexus-lang", LANG);
-  applyLang();
-});
+function t(key) { return (I18N[state.lang] || I18N.ar)[key] || key; }
 
 async function api(path, options) {
   const response = await fetch(path, Object.assign({headers: {"Content-Type": "application/json"}}, options));
@@ -51,257 +68,504 @@ async function api(path, options) {
   return response.json();
 }
 
-function card(title, meta, body) {
+// ---------------------------------------------------------------- i18n
+function applyLang() {
+  const dict = I18N[state.lang];
+  document.documentElement.lang = state.lang;
+  document.documentElement.dir = state.lang === "ar" ? "rtl" : "ltr";
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    if (dict[el.dataset.i18n]) el.textContent = dict[el.dataset.i18n];
+  });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+    if (dict[el.dataset.i18nPlaceholder]) el.placeholder = dict[el.dataset.i18nPlaceholder];
+  });
+  $("lang-toggle").textContent = dict.toggle;
+  renderMessages();
+}
+
+$("lang-toggle").addEventListener("click", () => {
+  state.lang = state.lang === "ar" ? "en" : "ar";
+  localStorage.setItem("nexus-lang", state.lang);
+  applyLang();
+});
+
+// ---------------------------------------------------------------- markdown-lite
+function escapeHtml(text) {
+  return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function renderMarkdown(text) {
+  const parts = String(text).split(/```/);
+  let html = "";
+  parts.forEach((chunk, index) => {
+    if (index % 2 === 1) {
+      const lines = chunk.replace(/^\n/, "").split("\n");
+      let lang = "";
+      if (lines[0] && !lines[0].includes(" ") && lines[0].length < 20) lang = lines.shift();
+      const code = lines.join("\n").replace(/\n$/, "");
+      html += codeBlock(code, lang || "text");
+    } else {
+      html += textBlock(chunk);
+    }
+  });
+  return html;
+}
+
+function textBlock(chunk) {
+  const lines = chunk.split("\n");
+  let html = "", list = null, paragraph = [];
+  const flushParagraph = () => {
+    if (paragraph.length) {
+      html += `<p>${inline(paragraph.join(" "))}</p>`;
+      paragraph = [];
+    }
+  };
+  const flushList = () => {
+    if (list) { html += `</${list}>`; list = null; }
+  };
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) { flushParagraph(); flushList(); continue; }
+    const bullet = line.match(/^[-*•]\s+(.*)$/);
+    const numbered = line.match(/^\d+[.)]\s+(.*)$/);
+    if (bullet || numbered) {
+      flushParagraph();
+      const kind = bullet ? "ul" : "ol";
+      if (list !== kind) { flushList(); html += `<${kind}>`; list = kind; }
+      html += `<li>${inline((bullet || numbered)[1])}</li>`;
+      continue;
+    }
+    if (line.startsWith(">")) { flushParagraph(); flushList(); html += `<blockquote>${inline(line.slice(1))}</blockquote>`; continue; }
+    if (line.startsWith("###")) { flushParagraph(); flushList(); html += `<h4>${inline(line.replace(/^#+\s*/, ""))}</h4>`; continue; }
+    paragraph.push(line);
+  }
+  flushParagraph(); flushList();
+  return html;
+}
+
+function inline(text) {
+  let out = escapeHtml(text);
+  out = out.replace(/`([^`]+)`/g, '<code class="inline">$1</code>');
+  out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  out = out.replace(/\[(\d+)\]/g, "<sup>[$1]</sup>");
+  return out;
+}
+
+function codeBlock(code, lang) {
+  const id = "code-" + Math.random().toString(36).slice(2, 9);
+  setTimeout(() => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.querySelector(".copy").addEventListener("click", async () => {
+      await navigator.clipboard.writeText(code);
+      el.querySelector(".copy").textContent = t("copied");
+    });
+    el.querySelector(".dl").addEventListener("click", () => downloadText(code, `nexus-${lang}.txt`));
+  }, 0);
+  return `<div class="code-block" id="${id}">
+    <div class="code-head"><span>${escapeHtml(lang)}</span>
+      <span class="actions">
+        <button class="copy small">${t("copy")}</button>
+        <button class="dl small">${t("download")}</button>
+      </span></div>
+    <pre><code>${escapeHtml(code)}</code></pre></div>`;
+}
+
+function downloadText(text, filename) {
+  const blob = new Blob([text], {type: "text/plain;charset=utf-8"});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url; link.download = filename; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+// ---------------------------------------------------------------- chat
+function renderMessages() {
+  const box = $("messages");
+  if (!box) return;
+  if (!state.messages || !state.messages.length) {
+    box.innerHTML = `<div class="empty-state"><h2>${escapeHtml(t("empty_title"))}</h2>
+      <p class="muted">${escapeHtml(t("training_note"))}</p>
+      <div class="suggestions">${t("suggestions").map((s) =>
+        `<button class="ghost small" data-suggest="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join("")}</div></div>`;
+    box.querySelectorAll("[data-suggest]").forEach((btn) => {
+      btn.addEventListener("click", () => { $("input").value = btn.dataset.suggest; sendMessage(); });
+    });
+    return;
+  }
+  box.innerHTML = "";
+  for (const message of state.messages) {
+    const turn = document.createElement("div");
+    turn.className = "turn " + (message.role === "user" ? "user" : "assistant");
+    const who = document.createElement("div");
+    who.className = "who";
+    who.textContent = message.role === "user" ? t("you") : t("nexus");
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    bubble.innerHTML = renderMarkdown(message.content || "");
+    turn.append(who, bubble);
+    if (state.ui.show_sources && message.sources && message.sources.length) {
+      const sources = document.createElement("div");
+      sources.className = "sources";
+      sources.innerHTML = message.sources.map((s) => {
+        const label = `[${s.n}] ${s.title || ""} · ${s.source || ""} · ${s.tier || ""}` +
+          (s.license ? ` · ${s.license}` : "");
+        const link = s.file ? `/api/files?path=${encodeURIComponent(s.file)}` : (s.url || "");
+        return link ? `<div class="source-line"><a href="${link}" target="_blank" rel="noopener">${escapeHtml(label)}</a></div>`
+                    : `<div class="source-line">${escapeHtml(label)}</div>`;
+      }).join("");
+      turn.appendChild(sources);
+    }
+    if (message.attachments && message.attachments.length) {
+      const chips = document.createElement("div");
+      chips.className = "chips";
+      chips.innerHTML = message.attachments.map((a) =>
+        `<a class="chip" href="/api/files?path=${encodeURIComponent(a.path)}" target="_blank" rel="noopener">
+           ⬇ ${escapeHtml(a.name || a.title || "file")}</a>`).join("");
+      turn.appendChild(chips);
+    }
+    box.appendChild(turn);
+  }
+  box.scrollTop = box.scrollHeight;
+}
+
+async function loadConversations() {
+  if (!state.ui.persist_conversations) return;
+  const data = await api("/api/conversations");
+  state.conversations = data.conversations || [];
+  const list = $("conversation-list");
+  list.innerHTML = "";
+  for (const conversation of state.conversations) {
+    const row = document.createElement("button");
+    row.className = "conv-item" + (conversation.id === state.currentId ? " active" : "");
+    row.innerHTML = `<span class="conv-title">${escapeHtml(conversation.title)}</span>
+                     <span class="del" title="${t("delete")}">✕</span>`;
+    row.addEventListener("click", (event) => {
+      if (event.target.classList.contains("del")) { removeConversation(conversation.id); return; }
+      openConversation(conversation.id);
+    });
+    list.appendChild(row);
+  }
+}
+
+async function newConversation() {
+  state.messages = [];
+  state.currentId = null;
+  $("messages").innerHTML = "";
+  renderMessages();
+  if (state.ui.persist_conversations) {
+    const created = await api("/api/conversations", {method: "POST", body: JSON.stringify({})});
+    state.currentId = created.id;
+    await loadConversations();
+  }
+}
+
+async function openConversation(id) {
+  const data = await api(`/api/conversations/${id}`);
+  state.currentId = id;
+  state.messages = data.messages || [];
+  renderMessages();
+  loadConversations();
+}
+
+async function removeConversation(id) {
+  await api(`/api/conversations/${id}`, {method: "DELETE"});
+  if (state.currentId === id) { state.currentId = null; state.messages = []; renderMessages(); }
+  loadConversations();
+}
+
+async function sendMessage() {
+  const input = $("input");
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  input.style.height = "auto";
+  state.messages = state.messages || [];
+  state.messages.push({role: "user", content: text});
+  const placeholder = {role: "assistant", content: t("thinking")};
+  state.messages.push(placeholder);
+  renderMessages();
+
+  if (!state.ui.persist_conversations) {
+    const result = await api("/api/chat", {method: "POST", body: JSON.stringify({question: text, lang: state.lang})});
+    placeholder.content = result.answer;
+    placeholder.sources = result.sources;
+    renderMessages();
+    return;
+  }
+
+  if (!state.currentId) {
+    const created = await api("/api/conversations", {method: "POST", body: JSON.stringify({})});
+    state.currentId = created.id;
+  }
+  if (state.ui.stream_answers) {
+    await streamAnswer(text, placeholder);
+  } else {
+    const data = await api(`/api/conversations/${state.currentId}/messages`, {
+      method: "POST", body: JSON.stringify({content: text, lang: state.lang})});
+    placeholder.content = data.message.content;
+    placeholder.sources = data.message.sources;
+    placeholder.attachments = data.message.attachments;
+    renderMessages();
+  }
+  loadConversations();
+}
+
+function streamAnswer(text, placeholder) {
+  return new Promise((resolve) => {
+    placeholder.content = "";
+    const url = `/api/chat/stream?question=${encodeURIComponent(text)}&lang=${state.lang}` +
+                (state.currentId ? `&conversation_id=${state.currentId}` : "");
+    const source = new EventSource(url);
+    source.onmessage = (event) => {
+      const payload = JSON.parse(event.data);
+      if (payload.delta) { placeholder.content += payload.delta; renderMessages(); }
+      if (payload.done) {
+        placeholder.sources = payload.sources || [];
+        source.close();
+        renderMessages();
+        resolve();
+      }
+    };
+    source.onerror = () => { source.close(); resolve(); };
+  });
+}
+
+// ---------------------------------------------------------------- files
+$("file-input").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  if (!file) return;
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+  try {
+    await api("/api/upload", {method: "POST",
+      body: JSON.stringify({filename: file.name, content_base64: btoa(binary)})});
+    state.pendingFiles.push(file.name);
+    const row = $("attach-row");
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    chip.textContent = `${file.name} · ${t("uploaded")}`;
+    row.appendChild(chip);
+  } catch (error) {
+    alert(error.message);
+  }
+  event.target.value = "";
+});
+
+$("send").addEventListener("click", sendMessage);
+$("input").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendMessage(); }
+});
+$("input").addEventListener("input", (event) => {
+  event.target.style.height = "auto";
+  event.target.style.height = Math.min(event.target.scrollHeight, window.innerHeight * 0.4) + "px";
+});
+$("new-chat").addEventListener("click", newConversation);
+$("sidebar-toggle").addEventListener("click", () => $("sidebar").classList.toggle("open"));
+
+// ---------------------------------------------------------------- pages
+const VIEWS = ["chat", "memory", "sources", "learning", "training", "models",
+               "projects", "lab", "settings", "status"];
+
+function route() {
+  const hash = (location.hash || "#/chat").replace("#/", "");
+  const view = VIEWS.includes(hash) ? hash : "chat";
+  document.querySelectorAll(".view").forEach((el) => el.classList.remove("active"));
+  const target = $(`view-${view}`);
+  if (target) target.classList.add("active");
+  document.querySelectorAll("[data-nav]").forEach((link) => {
+    link.classList.toggle("active", link.dataset.nav === view);
+  });
+  $("view-title").textContent = view === "chat" ? "NEXUS SOFTWARE ENGINEER" : t(`nav_${view}`);
+  $("sidebar").classList.remove("open");
+  if (view === "memory") loadMemory();
+  if (view === "sources") loadSources();
+  if (view === "learning") loadCycles();
+  if (view === "training") loadRuns();
+  if (view === "models") loadModels();
+  if (view === "projects") loadProjects();
+  if (view === "lab") loadLab();
+  if (view === "settings") loadSettings();
+  if (view === "status") loadStatus();
+}
+window.addEventListener("hashchange", route);
+
+function card(title, meta, body, extra) {
   const div = document.createElement("div");
   div.className = "card";
-  const h = document.createElement("h4");
-  h.textContent = title;
-  div.appendChild(h);
-  if (meta) {
-    const m = document.createElement("div");
-    m.className = "meta";
-    m.textContent = meta;
-    div.appendChild(m);
-  }
-  if (body) {
-    const p = document.createElement("div");
-    p.textContent = body;
-    div.appendChild(p);
-  }
+  div.innerHTML = `<h4>${escapeHtml(title || "")}</h4>
+    <div class="meta">${escapeHtml(meta || "")}</div>
+    ${body ? `<div class="body">${escapeHtml(body)}</div>` : ""}`;
+  if (extra) div.appendChild(extra);
   return div;
 }
 
-function esc(text) { return String(text == null ? "" : text); }
-
-// tabs
-document.querySelectorAll("#tabs button").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll("#tabs button").forEach((b) => b.classList.remove("active"));
-    document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
-    btn.classList.add("active");
-    $("tab-" + btn.dataset.tab).classList.add("active");
-    loadTab(btn.dataset.tab);
-  });
-});
-
-function loadTab(name) {
-  if (name === "memory") loadMemory();
-  if (name === "sources") loadSources();
-  if (name === "learning") loadCycles();
-  if (name === "training") loadRuns();
-  if (name === "models") loadModels();
-  if (name === "projects") loadProjects();
-  if (name === "lab") loadLab();
-  if (name === "settings") loadSettings();
-}
-
-// chat
-$("chat-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const question = $("chat-input").value.trim();
-  if (!question) return;
-  const log = $("chat-log");
-  const userMsg = document.createElement("div");
-  userMsg.className = "msg user";
-  userMsg.textContent = question;
-  log.appendChild(userMsg);
-  $("chat-input").value = "";
-  try {
-    const data = await api("/api/chat", {method: "POST", body: JSON.stringify({question, lang: LANG})});
-    const botMsg = document.createElement("div");
-    botMsg.className = "msg bot";
-    botMsg.textContent = data.answer;
-    log.appendChild(botMsg);
-    const sources = $("chat-sources");
-    sources.innerHTML = "";
-    if (data.sources && data.sources.length) {
-      const title = document.createElement("h3");
-      title.textContent = I18N[LANG].sources;
-      sources.appendChild(title);
-      data.sources.forEach((s) => {
-        sources.appendChild(card(`[${s.n}] ${s.title}`,
-          `${s.source || ""} ${s.license ? "| " + s.license : ""} ${s.url ? "| " + s.url : ""}`,
-          s.file ? "الملف: " + s.file : ""));
-      });
-    }
-  } catch (error) {
-    const botMsg = document.createElement("div");
-    botMsg.className = "msg bot";
-    botMsg.textContent = "خطأ: " + error.message;
-    log.appendChild(botMsg);
-  }
-  log.scrollTop = log.scrollHeight;
-});
-
-// memory
-async function loadMemory(query) {
+async function loadMemory() {
+  const query = $("memory-search").value.trim();
+  const tier = $("memory-tier").value;
+  const params = new URLSearchParams({limit: "30"});
+  if (query) params.set("q", query);
+  if (tier) params.set("tier", tier);
+  const data = await api(`/api/knowledge?${params.toString()}`);
   const list = $("memory-list");
   list.innerHTML = "";
-  const url = query ? `/api/knowledge?q=${encodeURIComponent(query)}` : "/api/knowledge?limit=25";
-  const data = await api(url);
-  data.items.forEach((item) => {
-    const meta = `${item.source || "غير معروف"} | ${item.license || "بدون ترخيص"} | ${item.chars} حرف`;
-    const body = `${item.verified ? "موثّق" : "غير موثّق"} | ${item.file || "بلا ملف"}\n${item.url || ""}`;
-    list.appendChild(card(item.title, meta, body));
-  });
-  if (!data.items.length) list.appendChild(card("لا يوجد عناصر", "", "شغّل بحثاً أو استلم ملفات من inbox"));
+  $("memory-path").textContent = "";
+  for (const item of data.items) {
+    list.appendChild(card(`${item.title}  [${item.tier}]`,
+      `${item.source || "-"} · ${item.license || "-"} · ${item.chars} chars · ${item.kind}`,
+      item.file || item.url || ""));
+  }
+  if (!data.items.length) list.appendChild(card("لا يوجد عناصر", "", "أضف ملفاً في inbox أو شغّل بحثاً"));
 }
-$("memory-search-btn").addEventListener("click", () => loadMemory($("memory-search").value.trim()));
+
+$("memory-search-btn").addEventListener("click", loadMemory);
+$("memory-tier").addEventListener("change", loadMemory);
 $("rebuild-btn").addEventListener("click", async () => {
   const data = await api("/api/knowledge/rebuild-index", {method: "POST"});
-  alert(`أُضيف ${data.added} وتُخطّي ${data.skipped}`);
+  alert(`أُضيف ${data.added} · تُخطّي ${data.skipped}`);
   loadMemory();
 });
 
-// sources
 async function loadSources() {
   const data = await api("/api/sources");
   const list = $("sources-list");
   list.innerHTML = "";
-  data.sources.forEach((s) => {
-    const div = card(s.name, `${s.base_url} | ${s.license}`, s.notes || "");
-    const badge = document.createElement("span");
-    badge.className = "badge " + (s.enabled ? "ok" : "warn");
-    badge.textContent = s.enabled ? "مفعّل" : "متوقف";
-    div.appendChild(badge);
+  for (const source of data.sources) {
     const toggle = document.createElement("button");
-    toggle.className = "secondary";
-    toggle.textContent = s.enabled ? "إيقاف" : "تشغيل";
-    toggle.onclick = async () => {
-      await api(`/api/sources/${encodeURIComponent(s.name)}/toggle?enabled=${!s.enabled}`, {method: "POST"});
+    toggle.className = "ghost small";
+    toggle.textContent = source.enabled ? "إيقاف" : "تشغيل";
+    toggle.addEventListener("click", async () => {
+      await api(`/api/sources/${encodeURIComponent(source.name)}/toggle?enabled=${!source.enabled}`,
+                {method: "POST"});
       loadSources();
-    };
-    div.appendChild(toggle);
-    list.appendChild(div);
-  });
+    });
+    list.appendChild(card(`${source.name} ${source.enabled ? "✓" : "—"}`,
+      `${source.base_url} · ${source.license}`, source.notes || "", toggle));
+  }
 }
+
 $("research-btn").addEventListener("click", async () => {
   const query = $("research-input").value.trim();
   if (!query) return;
-  $("research-result").textContent = "جارٍ البحث...";
+  $("research-result").textContent = "جارٍ البحث…";
   const data = await api("/api/research", {method: "POST", body: JSON.stringify({query})});
   $("research-result").textContent =
-    `تم تخزين ${data.stored} صفحة، مكرر ${data.duplicates}، أخطاء ${data.errors.length}`;
-  loadMemory();
-});
-$("source-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const form = new FormData(event.target);
-  await api("/api/sources", {method: "POST", body: JSON.stringify({
-    name: form.get("name"), base_url: form.get("base_url"), license: form.get("license")})});
-  event.target.reset();
-  loadSources();
+    `تخزين ${data.stored} · مكرر ${data.duplicates} · أخطاء ${data.errors.length} (طبقة learned)`;
 });
 
-// learning
-$("learn-btn").addEventListener("click", async () => {
-  $("learn-result").textContent = "دورة تعلّم قيد التشغيل...";
-  const data = await api("/api/learn", {method: "POST"});
-  $("learn-result").textContent =
-    `تعلّم ${data.learned}، فشل ${data.failed}. التقرير: ${data.report_path}`;
-  loadCycles();
-});
 async function loadCycles() {
   const data = await api("/api/learn/cycles");
   const list = $("cycles-list");
   list.innerHTML = "";
-  data.cycles.forEach((c) => list.appendChild(card(
-    `دورة #${c.id} (${c.trigger})`,
-    `${c.started_at} | تعلّم ${c.learned} | فشل ${c.failed} | ${c.status}`,
-    c.goal + (c.report_path ? "\n" + c.report_path : ""))));
+  for (const cycle of data.cycles) {
+    list.appendChild(card(`دورة #${cycle.id} · ${cycle.trigger}`,
+      `${cycle.started_at} · تعلّم ${cycle.learned} · فشل ${cycle.failed} · ${cycle.status}`,
+      cycle.report_path || ""));
+  }
 }
 
-// training
+$("learn-btn").addEventListener("click", async () => {
+  $("learn-result").textContent = "دورة قيد التشغيل…";
+  const data = await api("/api/learn", {method: "POST"});
+  $("learn-result").textContent = `تعلّم ${data.learned} · فشل ${data.failed} · ${data.report_path}`;
+  loadCycles();
+});
+
 $("train-btn").addEventListener("click", async () => {
-  $("train-result").textContent = "التدريب قيد التشغيل... قد يأخذ دقائق على الهاتف.";
+  $("train-result").textContent = "التدريب قيد التشغيل…";
   try {
     const data = await api("/api/train", {method: "POST", body: JSON.stringify({
       steps: Number($("train-steps").value) || null, resume: $("train-resume").checked})});
     $("train-result").textContent =
-      `الإصدار ${data.version}: خسارة التدريب ${data.train_loss} | خسارة الاختبار ${data.val_loss} | ` +
-      `perplexity ${data.eval.perplexity} | دقة الرمز التالي ${data.eval.next_token_accuracy} | ` +
-      (data.promoted ? "تم اعتماده كإصدار نشط" : "لم يُعتمد لأنه ليس أفضل من النشط");
+      `${data.version}: train ${data.train_loss} · val ${data.val_loss} · ppl ${data.eval.perplexity}` +
+      ` · next-token ${data.eval.next_token_accuracy} · ${data.promoted ? "معتمد" : "غير معتمد"}`;
     loadRuns();
   } catch (error) {
-    $("train-result").textContent = "فشل التدريب: " + error.message;
+    $("train-result").textContent = "فشل: " + error.message;
   }
 });
+
 async function loadRuns() {
   const data = await api("/api/training/runs");
   const list = $("runs-list");
   list.innerHTML = "";
-  data.runs.forEach((r) => list.appendChild(card(
-    `تجربة #${r.id} (${r.status})`,
-    `${r.started_at} | خطوات ${r.steps} | تدريب ${r.train_loss} | اختبار ${r.val_loss} | ${r.corpus_chars} حرف`,
-    r.notes || "")));
+  for (const run of data.runs) {
+    list.appendChild(card(`تجربة #${run.id} · ${run.status}`,
+      `${run.started_at} · ${run.steps} خطوة · train ${run.train_loss} · val ${run.val_loss} · ${run.corpus_chars} حرف`,
+      run.notes || ""));
+  }
 }
 
-// models
 async function loadModels() {
   const data = await api("/api/models");
   const list = $("models-list");
   list.innerHTML = "";
-  if (data.active) {
-    list.appendChild(card("الإصدار النشط: " + data.active.name,
-      `خسارة الاختبار ${data.active.val_loss} | خطوة ${data.active.step}`, data.active.path));
-  } else {
-    list.appendChild(card("لا يوجد إصدار نشط", "", "شغّل التدريب أولاً"));
+  list.appendChild(card(data.active ? `النشط: ${data.active.name}` : "لا يوجد إصدار نشط",
+    data.active ? `val ${data.active.val_loss} · خطوة ${data.active.step}` : "شغّل التدريب",
+    data.active ? data.active.path : ""));
+  for (const version of data.versions) {
+    const activate = document.createElement("button");
+    activate.className = "ghost small";
+    activate.textContent = "تنشيط";
+    activate.addEventListener("click", async () => {
+      try { await api(`/api/models/${encodeURIComponent(version.name)}/activate`, {method: "POST"}); loadModels(); }
+      catch (error) { alert(error.message); }
+    });
+    list.appendChild(card(version.name, `val ${version.val_loss} · ${version.created_at}`,
+      version.notes || "", version.is_active ? null : activate));
   }
-  data.versions.forEach((v) => {
-    const div = card(v.name, `خسارة ${v.val_loss} | ${v.created_at}`, v.notes || "");
-    if (!v.is_active) {
-      const btn = document.createElement("button");
-      btn.className = "secondary";
-      btn.textContent = "تنشيط";
-      btn.onclick = async () => {
-        try { await api(`/api/models/${encodeURIComponent(v.name)}/activate`, {method: "POST"}); loadModels(); }
-        catch (error) { alert(error.message); }
-      };
-      div.appendChild(btn);
-    }
-    list.appendChild(div);
-  });
   const status = await api("/api/status");
   $("teacher-status").textContent = JSON.stringify(status.teacher, null, 2);
 }
 
-// projects
 $("project-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = new FormData(event.target);
-  $("project-result").textContent = "جارٍ التخطيط والتنفيذ...";
+  $("project-result").textContent = "جارٍ التخطيط والتنفيذ…";
   try {
     const created = await api("/api/projects", {method: "POST", body: JSON.stringify({
       name: form.get("name"), request: form.get("request")})});
     const result = await api(`/api/projects/${created.project_id}/run`, {method: "POST"});
     $("project-result").textContent =
-      `المشروع ${result.project}: ${result.status} (مراجعة: ${result.review_verdict})\n` +
-      result.tasks.map((t) => `${t.role}: ${t.status} - ${t.summary || ""}`).join("\n") +
-      `\nالملفات:\n${result.files.join("\n")}\nالمسار: ${result.root}`;
+      `${result.project}: ${result.status} · review ${result.review_verdict} · ${result.root}`;
     loadProjects();
   } catch (error) {
     $("project-result").textContent = "فشل: " + error.message;
   }
 });
+
 async function loadProjects() {
   const data = await api("/api/projects");
   const list = $("projects-list");
   list.innerHTML = "";
-  data.projects.forEach((p) => list.appendChild(card(
-    `${p.name} (${p.status})`, `${p.created_at} | ${p.root_path}`, p.request)));
+  for (const project of data.projects) {
+    const link = document.createElement("a");
+    link.className = "chip";
+    link.href = `/api/projects/${project.id}/download`;
+    link.textContent = `⬇ ${t("download_project")}`;
+    list.appendChild(card(`${project.name} · ${project.status}`,
+      `${project.created_at} · ${project.root_path}`, project.request, link));
+  }
 }
 
-// lab
 async function loadLab() {
   const data = await api("/api/lab");
-  $("lab-mode").textContent = `الوضع: ${data.status.mode} | proot مثبت: ${data.status.proot_installed} | ` +
-    `حد الذاكرة ${data.status.memory_limit_mb}MB | مهلة ${data.status.timeout_seconds}s`;
+  $("lab-mode").textContent =
+    `${data.status.mode} · proot: ${data.status.proot_installed} · RAM ${data.status.memory_limit_mb}MB` +
+    ` · ${data.status.timeout_seconds}s`;
   const list = $("lab-runs");
   list.innerHTML = "";
-  data.runs.forEach((r) => list.appendChild(card(
-    `$ ${r.command}`, `${r.started_at} | exit ${r.exit_code} | ${r.duration_ms}ms | ${r.allowed ? "مسموح" : "مرفوض"}`,
-    (r.stdout || r.stderr || "").slice(0, 300))));
+  for (const run of data.runs) {
+    list.appendChild(card(`$ ${run.command}`,
+      `exit ${run.exit_code} · ${run.duration_ms}ms · ${run.allowed ? "مسموح" : "مرفوض"}`,
+      (run.stdout || run.stderr || "").slice(0, 240)));
+  }
 }
+
 $("lab-run-btn").addEventListener("click", async () => {
   const command = $("lab-command").value.trim();
   if (!command) return;
@@ -310,19 +574,16 @@ $("lab-run-btn").addEventListener("click", async () => {
   loadLab();
 });
 
-// settings
 async function loadSettings() {
   const inbox = await api("/api/inbox");
   $("inbox-path").textContent = inbox.path;
   $("inbox-files").textContent = inbox.files.length ? inbox.files.join(", ") : "المجلد فارغ";
-  $("knowledge-path").textContent = inbox.path.replace(/inbox$/, "knowledge");
-  const status = await api("/api/status");
-  $("status-json").textContent = JSON.stringify(status, null, 2);
 }
+
 $("inbox-btn").addEventListener("click", async () => {
   const data = await api("/api/inbox/ingest", {method: "POST"});
   $("inbox-result").textContent =
-    `مقبول ${data.accepted} | مكرر ${data.duplicates} | مرفوض ${data.rejected}\nالتقرير: ${data.report}`;
+    `مقبول ${data.accepted.length} · مكرر ${data.duplicates.length} · مرفوض ${data.rejected.length}`;
   loadSettings();
 });
 $("export-btn").addEventListener("click", () => { window.location = "/api/backup/export"; });
@@ -330,10 +591,35 @@ $("import-btn").addEventListener("click", async () => {
   try {
     const data = await api("/api/backup/import", {method: "POST",
       body: JSON.stringify({path: $("import-path").value.trim()})});
-    $("backup-result").textContent = "تم الاستيراد: " + JSON.stringify(data);
-  } catch (error) {
-    $("backup-result").textContent = "فشل: " + error.message;
-  }
+    $("backup-result").textContent = JSON.stringify(data);
+  } catch (error) { $("backup-result").textContent = "فشل: " + error.message; }
 });
 
-loadSettings();
+async function loadStatus() {
+  const status = await api("/api/status");
+  const runtime = await api("/api/runtime");
+  $("status-json").textContent = JSON.stringify({status, runtime}, null, 2);
+}
+
+// ---------------------------------------------------------------- boot
+async function boot() {
+  try {
+    const config = await api("/api/ui-config");
+    state.ui = config.ui || {};
+  } catch (error) { state.ui = {}; }
+  applyLang();
+  const status = await api("/api/status").catch(() => null);
+  if (status) {
+    const tiers = status.knowledge.tiers || {};
+    $("runtime-badge").textContent = `stored ${tiers.stored || 0} · learned ${tiers.learned || 0}`;
+    $("model-badge").textContent = status.nucleus ? status.nucleus.name : "no model";
+  }
+  if (state.ui.persist_conversations) {
+    await loadConversations();
+    if (state.conversations.length) { await openConversation(state.conversations[0].id); }
+  }
+  state.messages = state.messages || [];
+  renderMessages();
+  route();
+}
+boot();

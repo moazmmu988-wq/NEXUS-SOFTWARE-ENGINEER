@@ -2,134 +2,157 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>NEXUS SOFTWARE ENGINEER</title>
 <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-<header>
-  <div class="head-row">
-    <h1>NEXUS SOFTWARE ENGINEER</h1>
-    <button id="lang-toggle" class="secondary" title="العربية / English">English</button>
-  </div>
-  <p id="subtitle" data-i18n="subtitle">مساعد هندسي محلي يعمل على الهاتف</p>
-</header>
-
-<nav id="tabs">
-  <button data-tab="chat" data-i18n="tab_chat" class="active">المحادثة</button>
-  <button data-tab="memory" data-i18n="tab_memory">الذاكرة</button>
-  <button data-tab="sources" data-i18n="tab_sources">المصادر</button>
-  <button data-tab="learning" data-i18n="tab_learning">التعلّم</button>
-  <button data-tab="training" data-i18n="tab_training">التدريب</button>
-  <button data-tab="models" data-i18n="tab_models">النماذج</button>
-  <button data-tab="projects" data-i18n="tab_projects">المشاريع</button>
-  <button data-tab="lab" data-i18n="tab_lab">المختبر</button>
-  <button data-tab="settings" data-i18n="tab_settings">الإعدادات</button>
-</nav>
-
-<main>
-  <section id="tab-chat" class="tab active">
-    <div id="chat-log"></div>
-    <form id="chat-form">
-      <input id="chat-input" data-i18n-placeholder="chat_placeholder" placeholder="اسأل: ماذا تعلمت؟ ومن أي مصدر؟" required>
-      <button type="submit" data-i18n="send">إرسال</button>
-    </form>
-    <div id="chat-sources"></div>
-  </section>
-
-  <section id="tab-memory" class="tab">
-    <div class="row">
-      <input id="memory-search" placeholder="ابحث في الذاكرة">
-      <button id="memory-search-btn">بحث</button>
-      <button id="rebuild-btn">إعادة بناء الفهرس من الملفات</button>
+<div id="app">
+  <aside id="sidebar">
+    <div class="side-top">
+      <button id="new-chat" class="primary block" data-i18n="new_chat">محادثة جديدة</button>
+      <button id="lang-toggle" class="ghost small" title="العربية / English">English</button>
     </div>
-    <p class="hint">الملفات على القرص: <code id="knowledge-path">~/.nexus/knowledge</code></p>
-    <div id="memory-list"></div>
-  </section>
-
-  <section id="tab-sources" class="tab">
-    <div class="row">
-      <input id="research-input" placeholder="موضوع للبحث في المصادر الرسمية">
-      <button id="research-btn">بحث وتعلّم</button>
+    <div class="side-section">
+      <h2 data-i18n="conversations">المحادثات</h2>
+      <div id="conversation-list" class="conv-list"></div>
     </div>
-    <div id="research-result"></div>
-    <h3>المصادر المسجّلة</h3>
-    <div id="sources-list"></div>
-    <h3>إضافة مصدر</h3>
-    <form id="source-form" class="grid">
-      <input name="name" placeholder="الاسم" required>
-      <input name="base_url" placeholder="https://..." required>
-      <input name="license" placeholder="الترخيص مثل CC-BY-4.0" required>
-      <button type="submit">إضافة</button>
-    </form>
-  </section>
-
-  <section id="tab-learning" class="tab">
-    <button id="learn-btn">تشغيل دورة تعلّم الآن</button>
-    <div id="learn-result"></div>
-    <h3>آخر الدورات</h3>
-    <div id="cycles-list"></div>
-  </section>
-
-  <section id="tab-training" class="tab">
-    <div class="row">
-      <input id="train-steps" type="number" placeholder="عدد الخطوات" value="400">
-      <label><input id="train-resume" type="checkbox"> استكمال من آخر نقطة</label>
-      <button id="train-btn">ابدأ التدريب</button>
+    <nav class="side-section">
+      <h2 data-i18n="workspace">مساحة العمل</h2>
+      <a href="#/memory" data-nav="memory" data-i18n="nav_memory">الذاكرة</a>
+      <a href="#/sources" data-nav="sources" data-i18n="nav_sources">المصادر</a>
+      <a href="#/learning" data-nav="learning" data-i18n="nav_learning">التعلّم</a>
+      <a href="#/training" data-nav="training" data-i18n="nav_training">التدريب</a>
+      <a href="#/models" data-nav="models" data-i18n="nav_models">النماذج</a>
+      <a href="#/projects" data-nav="projects" data-i18n="nav_projects">المشاريع</a>
+      <a href="#/lab" data-nav="lab" data-i18n="nav_lab">المختبر</a>
+      <a href="#/settings" data-nav="settings" data-i18n="nav_settings">الإعدادات</a>
+    </nav>
+    <div class="side-foot">
+      <span id="model-badge" class="badge">—</span>
+      <a href="#/status" class="small muted" data-i18n="status">الحالة</a>
     </div>
-    <p class="hint">التدريب يقرأ المعرفة الموثّقة فقط، ولا يخلط الذاكرة بأوزان النموذج.</p>
-    <div id="train-result"></div>
-    <h3>سجل التجارب</h3>
-    <div id="runs-list"></div>
-  </section>
+  </aside>
 
-  <section id="tab-models" class="tab">
-    <div id="models-list"></div>
-    <h3>المعلّم المحلي</h3>
-    <div id="teacher-status"></div>
-    <p class="hint">المعلّم اختياري ويعمل عبر localhost فقط. شغّل llama.cpp على المنفذ 8080 ثم أعد التحميل.</p>
-  </section>
+  <main id="main">
+    <header id="topbar">
+      <button id="sidebar-toggle" class="ghost small" aria-label="menu">☰</button>
+      <h1 id="view-title">NEXUS SOFTWARE ENGINEER</h1>
+      <span id="runtime-badge" class="badge"></span>
+    </header>
 
-  <section id="tab-projects" class="tab">
-    <form id="project-form" class="grid">
-      <input name="name" placeholder="اسم المشروع" required>
-      <textarea name="request" rows="4" placeholder="اطلب مشروعاً: أريد API لإدارة المهام مع إضافة وعرض وبحث" required></textarea>
-      <button type="submit">إنشاء وتشغيل</button>
-    </form>
-    <div id="project-result"></div>
-    <div id="projects-list"></div>
-  </section>
+    <section id="view-chat" class="view active">
+      <div id="messages" class="messages"></div>
+      <div id="composer" class="composer">
+        <div id="attach-row" class="attach-row"></div>
+        <textarea id="input" rows="1" data-i18n-placeholder="ask_placeholder"
+                  placeholder="اسأل NEXUS: ما هي القائمة في بايثون؟"></textarea>
+        <div class="composer-actions">
+          <label class="ghost small file-label">
+            <span data-i18n="attach">إرفاق ملف</span>
+            <input type="file" id="file-input" hidden>
+          </label>
+          <button id="send" class="primary" data-i18n="send">إرسال</button>
+        </div>
+      </div>
+    </section>
 
-  <section id="tab-lab" class="tab">
-    <div class="row">
-      <input id="lab-command" placeholder="python3 --version">
-      <button id="lab-run-btn">تشغيل</button>
-    </div>
-    <p class="hint" id="lab-mode"></p>
-    <pre id="lab-output"></pre>
-    <h3>آخر الأوامر</h3>
-    <div id="lab-runs"></div>
-  </section>
+    <section id="view-memory" class="view">
+      <div class="row">
+        <input id="memory-search" data-i18n-placeholder="search_memory" placeholder="ابحث في الذاكرة">
+        <select id="memory-tier">
+          <option value="">كل الطبقات</option>
+          <option value="learned">learned — ما قرأته</option>
+          <option value="understood">understood — ما فهمته</option>
+          <option value="stored">stored — ما أعرفه</option>
+        </select>
+        <button id="memory-search-btn" data-i18n="search">بحث</button>
+        <button id="rebuild-btn" class="ghost" data-i18n="rebuild">إعادة بناء الفهرس</button>
+      </div>
+      <p class="muted small" id="memory-path"></p>
+      <div id="memory-list" class="cards"></div>
+    </section>
 
-  <section id="tab-settings" class="tab">
-    <h3>مجلد الاستلام (inbox)</h3>
-    <p class="hint">ضع ملفاتك في <code id="inbox-path"></code> من Termux ثم اضغط استلام.</p>
-    <div class="row">
-      <button id="inbox-btn">استلام الملفات الآن</button>
-      <span id="inbox-files" class="hint"></span>
-    </div>
-    <div id="inbox-result"></div>
-    <h3>النسخ الاحتياطي</h3>
-    <div class="row">
-      <button id="export-btn">تصدير قاعدة المعرفة</button>
-      <input id="import-path" placeholder="/sdcard/nexus-backup.json">
-      <button id="import-btn">استيراد</button>
-    </div>
-    <div id="backup-result"></div>
-    <h3>الحالة</h3>
-    <pre id="status-json"></pre>
-  </section>
-</main>
+    <section id="view-sources" class="view">
+      <div class="row">
+        <input id="research-input" data-i18n-placeholder="research_placeholder" placeholder="موضوع للبحث في المصادر الرسمية">
+        <button id="research-btn" data-i18n="research">بحث وتعلّم</button>
+      </div>
+      <div id="research-result" class="muted small"></div>
+      <h3 data-i18n="registered_sources">المصادر المسجّلة</h3>
+      <div id="sources-list" class="cards"></div>
+    </section>
+
+    <section id="view-learning" class="view">
+      <div class="row">
+        <button id="learn-btn" data-i18n="run_cycle">تشغيل دورة تعلّم الآن</button>
+      </div>
+      <div id="learn-result" class="muted small"></div>
+      <h3 data-i18n="recent_cycles">آخر الدورات</h3>
+      <div id="cycles-list" class="cards"></div>
+    </section>
+
+    <section id="view-training" class="view">
+      <div class="row">
+        <input id="train-steps" type="number" value="200" min="10">
+        <label class="inline"><input id="train-resume" type="checkbox"> <span data-i18n="resume">استكمال من آخر نقطة</span></label>
+        <button id="train-btn" data-i18n="start_training">ابدأ التدريب</button>
+      </div>
+      <p class="muted small" data-i18n="training_note">التدريب يقرأ الطبقة المخزّنة فقط. قراءة الملفات ليست تدريباً.</p>
+      <div id="train-result" class="muted small"></div>
+      <h3 data-i18n="runs">سجل التجارب</h3>
+      <div id="runs-list" class="cards"></div>
+    </section>
+
+    <section id="view-models" class="view">
+      <div id="models-list" class="cards"></div>
+      <h3 data-i18n="teacher">المعلّم المحلي</h3>
+      <pre id="teacher-status" class="muted"></pre>
+    </section>
+
+    <section id="view-projects" class="view">
+      <form id="project-form" class="stack">
+        <input name="name" data-i18n-placeholder="project_name" placeholder="اسم المشروع" required>
+        <textarea name="request" rows="4" data-i18n-placeholder="project_request"
+                  placeholder="اطلب مشروعاً: أريد API لإدارة المهام مع إضافة وعرض وبحث" required></textarea>
+        <button type="submit" data-i18n="create_run">إنشاء وتشغيل</button>
+      </form>
+      <div id="project-result" class="muted small"></div>
+      <div id="projects-list" class="cards"></div>
+    </section>
+
+    <section id="view-lab" class="view">
+      <div class="row">
+        <input id="lab-command" placeholder="python3 --version">
+        <button id="lab-run-btn" data-i18n="run">تشغيل</button>
+      </div>
+      <p class="muted small" id="lab-mode"></p>
+      <pre id="lab-output"></pre>
+      <div id="lab-runs" class="cards"></div>
+    </section>
+
+    <section id="view-settings" class="view">
+      <h3 data-i18n="inbox">مجلد الاستلام</h3>
+      <p class="muted small"><code id="inbox-path"></code></p>
+      <div class="row">
+        <button id="inbox-btn" data-i18n="ingest_now">استلام الملفات الآن</button>
+        <span id="inbox-files" class="muted small"></span>
+      </div>
+      <div id="inbox-result" class="muted small"></div>
+      <h3 data-i18n="backup">النسخ الاحتياطي</h3>
+      <div class="row">
+        <button id="export-btn" data-i18n="export">تصدير قاعدة المعرفة</button>
+        <input id="import-path" placeholder="/sdcard/nexus-backup.json">
+        <button id="import-btn" data-i18n="import">استيراد</button>
+      </div>
+      <div id="backup-result" class="muted small"></div>
+    </section>
+
+    <section id="view-status" class="view">
+      <pre id="status-json"></pre>
+    </section>
+  </main>
+</div>
 <script src="/static/app.js"></script>
 </body>
 </html>
