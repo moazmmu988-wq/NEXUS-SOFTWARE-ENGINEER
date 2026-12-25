@@ -25,6 +25,7 @@ LABELS = {
     "reviewing": ("مراجعة الكود", "reviewing code"),
     "ingesting": ("استلام ملفات", "ingesting files"),
     "lexicon": ("استيراد معجم", "importing a dictionary"),
+    "running": ("تشغيل كود", "running code"),
 }
 
 

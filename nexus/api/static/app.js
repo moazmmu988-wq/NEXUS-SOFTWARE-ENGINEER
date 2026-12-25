@@ -5,7 +5,9 @@ const I18N = {
   ar: {
     new_chat: "محادثة جديدة",
     activity_done: "تم",
-    activity_failed: "فشل", conversations: "المحادثات", workspace: "مساحة العمل",
+    activity_failed: "فشل",
+    model_none: "لا يوجد نموذج مدرَّب بعد — اضغط هنا لتدريب واحد",
+    model_ready: "النموذج الحالي", conversations: "المحادثات", workspace: "مساحة العمل",
     nav_memory: "الذاكرة", nav_sources: "المصادر", nav_learning: "التعلّم",
     nav_training: "التدريب", nav_models: "النماذج", nav_projects: "المشاريع",
     nav_lab: "المختبر", nav_settings: "الإعدادات", status: "الحالة",
@@ -32,7 +34,9 @@ const I18N = {
   en: {
     new_chat: "New chat",
     activity_done: "done",
-    activity_failed: "failed", conversations: "Conversations", workspace: "Workspace",
+    activity_failed: "failed",
+    model_none: "No trained model yet — click to train one",
+    model_ready: "Current model", conversations: "Conversations", workspace: "Workspace",
     nav_memory: "Memory", nav_sources: "Sources", nav_learning: "Learning",
     nav_training: "Training", nav_models: "Models", nav_projects: "Projects",
     nav_lab: "Lab", nav_settings: "Settings", status: "Status",
@@ -75,6 +79,16 @@ async function api(path, options) {
 }
 
 // ---------------------------------------------------------------- i18n
+function applyTheme(theme) {
+  const forced = new URLSearchParams(location.search).get("theme");
+  const next = theme || forced || localStorage.getItem("nexus-theme") ||
+    (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  document.documentElement.setAttribute("data-theme", next);
+  localStorage.setItem("nexus-theme", next);
+  const button = $("theme-toggle");
+  if (button) button.textContent = next === "dark" ? "☀" : "◐";
+}
+
 function applyLang() {
   const dict = I18N[state.lang];
   document.documentElement.lang = state.lang;
@@ -149,6 +163,11 @@ function textBlock(chunk) {
   return html;
 }
 
+function isolatePaths(html) {
+  return html.replace(/(^|[\s(])(\/[\w./-]+|[\w-]+\.(?:py|js|c|cpp|go|rb|php|sh|html|css|java))\b/g,
+    (all, lead, token) => `${lead}<bdi dir="ltr">${token}</bdi>`);
+}
+
 function inline(text) {
   let out = escapeHtml(text);
   out = out.replace(/`([^`]+)`/g, '<code class="inline">$1</code>');
@@ -208,7 +227,9 @@ function renderMessages() {
     who.textContent = message.role === "user" ? t("you") : t("nexus");
     const bubble = document.createElement("div");
     bubble.className = "bubble";
-    bubble.innerHTML = renderMarkdown(message.content || "");
+    bubble.innerHTML = message.role === "user"
+      ? isolatePaths(escapeHtml(message.content || ""))
+      : renderMarkdown(message.content || "");
     turn.append(who, bubble);
     if (message.run) {
       bubble.innerHTML = runCard(message.run);
@@ -783,11 +804,21 @@ async function boot() {
     state.ui = config.ui || {};
   } catch (error) { state.ui = {}; }
   applyLang();
+  applyTheme();
+  const themeButton = $("theme-toggle");
+  if (themeButton) themeButton.addEventListener("click", () => {
+    applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
+  });
   const status = await api("/api/status").catch(() => null);
   if (status) {
     const tiers = status.knowledge.tiers || {};
     $("runtime-badge").textContent = `stored ${tiers.stored || 0} · learned ${tiers.learned || 0}`;
-    $("model-badge").textContent = status.nucleus ? status.nucleus.name : "no model";
+    const badge = $("model-state");
+    if (badge) {
+      badge.textContent = status.nucleus
+        ? `${t("model_ready")}: ${status.nucleus.name}`
+        : t("model_none");
+    }
   }
   if (state.ui.persist_conversations) {
     await loadConversations();

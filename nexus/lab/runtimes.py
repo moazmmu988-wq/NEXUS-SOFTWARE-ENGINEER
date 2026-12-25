@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from ..activity import track
 from .runner import LabRunner
 
 
@@ -262,7 +263,8 @@ def run_file(lab: LabRunner, file_path: Path, keep_server: bool = False) -> Dict
                                               dir=".", **{"class": source.stem})
         allow_path = None
 
-    result = lab.run(command, cwd=run_dir, allow_path=allow_path).to_dict()
+    with track("running", source.name):
+        result = lab.run(command, cwd=run_dir, allow_path=allow_path).to_dict()
     result.update({"ok": result["exit_code"] == 0 and result["allowed"], "runtime": runtime.key,
                    "language": runtime.language, "file": str(source), "executed": True,
                    "command_used": command})
