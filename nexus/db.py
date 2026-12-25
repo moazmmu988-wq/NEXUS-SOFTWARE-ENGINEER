@@ -216,6 +216,124 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 """
 
+
+# --------------------------------------------------------------------------
+# storage split: one database file per concern
+# --------------------------------------------------------------------------
+#   knowledge.db  what NEXUS read and knows (items, sources, fetches, validation)
+#   training.db   training runs, checkpoints, model versions, evaluations
+#   app.db        projects, tasks, lab runs, learning cycles, settings
+#
+# Splitting keeps each file small enough to query on a phone, lets a backup
+# skip the training history, and stops a write during training from locking the
+# knowledge index. A single logical connection routes each statement to the
+# file that owns its table.
+
+CONCERN_TABLES = {
+    "knowledge": {"sources", "fetches", "knowledge_items", "knowledge_fts", "validation_events"},
+    "training": {"training_runs", "checkpoints", "model_versions", "evals"},
+    "app": {"learning_cycles", "projects", "tasks", "task_logs", "lab_runs", "settings"},
+}
+CONCERN_FILES = {"knowledge": "knowledge.db", "training": "training.db", "app": "app.db"}
+
+
+def _statements(schema: str) -> List[str]:
+    """Split a schema into statements, keeping trigger bodies whole."""
+    parts: List[str] = []
+    buf: List[str] = []
+    in_trigger = False
+    for line in schema.splitlines():
+        stripped = line.strip()
+        if not buf and not stripped:
+            continue
+        buf.append(line)
+        upper = stripped.upper()
+        if not in_trigger and upper.startswith("CREATE TRIGGER"):
+            in_trigger = True
+        if in_trigger:
+            if upper == "END;":
+                parts.append("\n".join(buf).strip())
+                buf, in_trigger = [], False
+            continue
+        if stripped.endswith(";"):
+            parts.append("\n".join(buf).strip())
+            buf = []
+    if buf:
+        parts.append("\n".join(buf).strip())
+    return [part for part in parts if part]
+
+
+def _concern_for_sql(sql: str) -> str:
+    low = sql.lower()
+    best, best_pos = "app", len(low) + 1
+    for concern, tables in CONCERN_TABLES.items():
+        for table in tables:
+            pos = low.find(table)
+            if pos != -1 and pos < best_pos:
+                best, best_pos = concern, pos
+    return best
+
+
+class RoutedConnection:
+    """Looks like one connection, routes each statement to its own database file."""
+
+    def __init__(self, conns: Dict[str, sqlite3.Connection]):
+        self.conns = conns
+        self.row_factory = sqlite3.Row
+
+    def _conn(self, sql: str) -> sqlite3.Connection:
+        return self.conns[_concern_for_sql(sql)]
+
+    def execute(self, sql: str, params: Sequence[Any] = ()):
+        return self._conn(sql).execute(sql, params)
+
+    def executemany(self, sql: str, seq):
+        return self._conn(sql).executemany(sql, seq)
+
+    def executescript(self, script: str):
+        for statement in _statements(script):
+            self._conn(statement).execute(statement)
+        return None
+
+    def commit(self) -> None:
+        for conn in self.conns.values():
+            conn.commit()
+
+    def rollback(self) -> None:
+        for conn in self.conns.values():
+            conn.rollback()
+
+    def close(self) -> None:
+        for conn in self.conns.values():
+            conn.close()
+
+    def files(self) -> Dict[str, str]:
+        return {concern: conn.execute("PRAGMA database_list").fetchone()[2]
+                for concern, conn in self.conns.items()}
+
+
+def init_split(base_dir: Optional[Path] = None) -> RoutedConnection:
+    """Open the three database files, create their tables and apply migrations."""
+    base = Path(base_dir) if base_dir else config.data_dir()
+    base.mkdir(parents=True, exist_ok=True)
+    statements = _statements(SCHEMA)
+    conns: Dict[str, sqlite3.Connection] = {}
+    for concern, filename in CONCERN_FILES.items():
+        conn = sqlite3.connect(str(base / filename), timeout=30, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA journal_mode=WAL")
+        conns[concern] = conn
+    for statement in statements:
+        if statement.upper().startswith("PRAGMA"):
+            continue
+        conns[_concern_for_sql(statement)].execute(statement)
+    for conn in conns.values():
+        conn.commit()
+    routed = RoutedConnection(conns)
+    migrate(routed)
+    return routed
+
 _local = threading.local()
 
 
@@ -224,7 +342,13 @@ def now() -> str:
 
 
 def db_path() -> Path:
-    return config.path_for("nexus.db")
+    """Knowledge database path (the other two live beside it)."""
+    return config.data_dir() / CONCERN_FILES["knowledge"]
+
+
+def db_paths() -> Dict[str, Path]:
+    base = config.data_dir()
+    return {concern: base / filename for concern, filename in CONCERN_FILES.items()}
 
 
 def connect(path: Optional[str | Path] = None) -> sqlite3.Connection:
@@ -262,15 +386,18 @@ def migrate(conn: sqlite3.Connection) -> List[str]:
     return applied
 
 
-def init(path: Optional[str | Path] = None) -> sqlite3.Connection:
-    conn = connect(path)
-    conn.executescript(SCHEMA)
-    migrate(conn)
-    conn.commit()
-    return conn
+def init(path: Optional[str | Path] = None):
+    """Open the split storage. ``path`` keeps single-file mode for tests and imports."""
+    if path is not None:
+        conn = connect(path)
+        conn.executescript(SCHEMA)
+        migrate(conn)
+        conn.commit()
+        return conn
+    return init_split()
 
 
-def get_conn(path: Optional[str | Path] = None) -> sqlite3.Connection:
+def get_conn(path: Optional[str | Path] = None):
     """Thread-local connection for long-lived services."""
     key = str(path or db_path())
     conn = getattr(_local, "conn", None)

@@ -2,6 +2,45 @@
 // /api/*; nothing is fabricated client-side.
 const $ = (id) => document.getElementById(id);
 
+const I18N = {
+  ar: {subtitle: "مساعد هندسي محلي يعمل على الهاتف", tab_chat: "المحادثة", tab_memory: "الذاكرة",
+       tab_sources: "المصادر", tab_learning: "التعلّم", tab_training: "التدريب",
+       tab_models: "النماذج", tab_projects: "المشاريع", tab_lab: "المختبر",
+       tab_settings: "الإعدادات", send: "إرسال",
+       chat_placeholder: "اسأل: ماذا تعلمت؟ ومن أي مصدر؟", sources: "المصادر",
+       toggle: "English"},
+  en: {subtitle: "A local engineering assistant running on your phone", tab_chat: "Chat",
+       tab_memory: "Memory", tab_sources: "Sources", tab_learning: "Learning",
+       tab_training: "Training", tab_models: "Models", tab_projects: "Projects",
+       tab_lab: "Lab", tab_settings: "Settings", send: "Send",
+       chat_placeholder: "Ask: what did you learn, and from where?",
+       sources: "Sources", toggle: "العربية"},
+};
+let LANG = localStorage.getItem("nexus-lang") || "ar";
+
+function applyLang() {
+  const dict = I18N[LANG];
+  document.documentElement.lang = LANG;
+  document.documentElement.dir = LANG === "ar" ? "rtl" : "ltr";
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    const key = el.dataset.i18n;
+    if (dict[key]) el.textContent = dict[key];
+  });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+    const key = el.dataset.i18nPlaceholder;
+    if (dict[key]) el.placeholder = dict[key];
+  });
+  const toggle = $("lang-toggle");
+  if (toggle) toggle.textContent = dict.toggle;
+}
+
+document.addEventListener("DOMContentLoaded", applyLang);
+$("lang-toggle").addEventListener("click", () => {
+  LANG = LANG === "ar" ? "en" : "ar";
+  localStorage.setItem("nexus-lang", LANG);
+  applyLang();
+});
+
 async function api(path, options) {
   const response = await fetch(path, Object.assign({headers: {"Content-Type": "application/json"}}, options));
   if (!response.ok) {
@@ -68,7 +107,7 @@ $("chat-form").addEventListener("submit", async (event) => {
   log.appendChild(userMsg);
   $("chat-input").value = "";
   try {
-    const data = await api("/api/chat", {method: "POST", body: JSON.stringify({question})});
+    const data = await api("/api/chat", {method: "POST", body: JSON.stringify({question, lang: LANG})});
     const botMsg = document.createElement("div");
     botMsg.className = "msg bot";
     botMsg.textContent = data.answer;
@@ -77,7 +116,7 @@ $("chat-form").addEventListener("submit", async (event) => {
     sources.innerHTML = "";
     if (data.sources && data.sources.length) {
       const title = document.createElement("h3");
-      title.textContent = "المصادر";
+      title.textContent = I18N[LANG].sources;
       sources.appendChild(title);
       data.sources.forEach((s) => {
         sources.appendChild(card(`[${s.n}] ${s.title}`,

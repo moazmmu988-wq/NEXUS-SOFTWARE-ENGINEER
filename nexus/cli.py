@@ -251,6 +251,35 @@ def cmd_backup(args) -> int:
     return 0
 
 
+def cmd_git(args) -> int:
+    from .gitops import GitOps, PushRefused
+
+    conn = db.init()
+    ops = GitOps(conn)
+    try:
+        if args.action == "prepare":
+            change = ops.prepare(args.project, " ".join(args.message) or "NEXUS change",
+                                 branch=args.branch)
+            print(f"request id : {change.request_id}")
+            print(f"branch     : {change.branch} (from {change.base_branch})")
+            print(f"commit     : {change.commit}")
+            print("\n" + change.stat)
+            print("\n--- diff ---\n" + change.diff[:6000])
+            print(f"\nللموافقة على الدفع: {change.code}")
+            print(f"ثم: NEXUS_GIT_TOKEN=... python -m nexus.cli git push {change.request_id} "
+                  f"--remote https://github.com/<user>/<repo>.git")
+        elif args.action == "approve":
+            _print_json(ops.approve(args.request_id, args.code))
+        elif args.action == "push":
+            _print_json(ops.push(args.request_id, args.remote))
+        elif args.action == "log":
+            _print_json(ops.log(args.project))
+    except PushRefused as exc:
+        print(f"مرفوض: {exc}", file=sys.stderr)
+        return 3
+    return 0
+
+
 def cmd_tokens(args) -> int:
     import subprocess
     script = Path(__file__).resolve().parent.parent / "scripts" / "tokenizer_report.py"
@@ -326,6 +355,16 @@ def build_parser() -> argparse.ArgumentParser:
     backup.add_argument("action", choices=["export", "import"])
     backup.add_argument("path", nargs="?", default="")
     backup.set_defaults(func=cmd_backup)
+
+    git = sub.add_parser("git", help="prepare a change, approve it, then push")
+    git.add_argument("action", choices=["prepare", "approve", "push", "log"])
+    git.add_argument("project", nargs="?", default="")
+    git.add_argument("message", nargs="*")
+    git.add_argument("--branch", default=None)
+    git.add_argument("--request-id", default="")
+    git.add_argument("--code", default="")
+    git.add_argument("--remote", default="")
+    git.set_defaults(func=cmd_git)
 
     sub.add_parser("tokens", help="measure tokenizer behaviour on Arabic and English").set_defaults(func=cmd_tokens)
     return parser

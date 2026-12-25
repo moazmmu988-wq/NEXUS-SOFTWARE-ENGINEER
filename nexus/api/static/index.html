@@ -8,28 +8,31 @@
 </head>
 <body>
 <header>
-  <h1>NEXUS SOFTWARE ENGINEER</h1>
-  <p id="subtitle">مساعد هندسي محلي يعمل على الهاتف</p>
+  <div class="head-row">
+    <h1>NEXUS SOFTWARE ENGINEER</h1>
+    <button id="lang-toggle" class="secondary" title="العربية / English">English</button>
+  </div>
+  <p id="subtitle" data-i18n="subtitle">مساعد هندسي محلي يعمل على الهاتف</p>
 </header>
 
 <nav id="tabs">
-  <button data-tab="chat" class="active">المحادثة</button>
-  <button data-tab="memory">الذاكرة</button>
-  <button data-tab="sources">المصادر</button>
-  <button data-tab="learning">التعلّم</button>
-  <button data-tab="training">التدريب</button>
-  <button data-tab="models">النماذج</button>
-  <button data-tab="projects">المشاريع</button>
-  <button data-tab="lab">المختبر</button>
-  <button data-tab="settings">الإعدادات</button>
+  <button data-tab="chat" data-i18n="tab_chat" class="active">المحادثة</button>
+  <button data-tab="memory" data-i18n="tab_memory">الذاكرة</button>
+  <button data-tab="sources" data-i18n="tab_sources">المصادر</button>
+  <button data-tab="learning" data-i18n="tab_learning">التعلّم</button>
+  <button data-tab="training" data-i18n="tab_training">التدريب</button>
+  <button data-tab="models" data-i18n="tab_models">النماذج</button>
+  <button data-tab="projects" data-i18n="tab_projects">المشاريع</button>
+  <button data-tab="lab" data-i18n="tab_lab">المختبر</button>
+  <button data-tab="settings" data-i18n="tab_settings">الإعدادات</button>
 </nav>
 
 <main>
   <section id="tab-chat" class="tab active">
     <div id="chat-log"></div>
     <form id="chat-form">
-      <input id="chat-input" placeholder="اسأل: ماذا تعلمت؟ ومن أي مصدر؟" required>
-      <button type="submit">إرسال</button>
+      <input id="chat-input" data-i18n-placeholder="chat_placeholder" placeholder="اسأل: ماذا تعلمت؟ ومن أي مصدر؟" required>
+      <button type="submit" data-i18n="send">إرسال</button>
     </form>
     <div id="chat-sources"></div>
   </section>

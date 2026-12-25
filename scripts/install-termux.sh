@@ -7,11 +7,11 @@ echo "==> updating Termux packages"
 pkg update -y && pkg upgrade -y
 
 echo "==> installing base tools"
-pkg install -y python git curl proot-distro
+pkg install -y python python-numpy git curl proot-distro tmux
 
-echo "==> installing Python packages"
+echo "==> installing Python packages (NumPy comes from pkg, not a source build)"
 pip install --upgrade pip
-pip install -r requirements.txt
+pip install fastapi uvicorn httpx pytest
 
 echo "==> creating the Debian lab (optional, needs ~400 MB)"
 if command -v proot-distro >/dev/null 2>&1; then

@@ -135,6 +135,39 @@ class KnowledgeStore:
             else estimate_difficulty(content), verified=verified, tags=tags, file_path=str(path),
             tier=tier, parent_id=parent_id)
 
+    def store_bulk(self, rows: List[Dict]) -> int:
+        """Insert many items in one transaction, for large dictionary imports.
+
+        Used only for lexicon bulk loads: exact-duplicate dedupe by sha256, no
+        per-item Markdown file (185k files would be worse than useless on a
+        phone) and no near-duplicate scan, which would make the import quadratic.
+        """
+        if not rows:
+            return 0
+        payload = []
+        for row in rows:
+            content = clean_text(row["content"])
+            if not content:
+                continue
+            digest = sha256_text(f"{row['title']}\n{content}")
+            payload.append((row.get("kind", "lexicon"), row["title"][:200], content,
+                            row.get("source_name", ""), row.get("license", ""),
+                            row.get("url", ""), ",".join(row.get("tags", [])),
+                            row.get("lang", "und"), float(row.get("difficulty", 0.5)),
+                            row.get("tier", "learned"), digest, row.get("fetched_at", "")))
+        if not payload:
+            return 0
+        before = self.conn.execute("SELECT COUNT(*) FROM knowledge_items").fetchone()[0]
+        self.conn.executemany(
+            """INSERT OR IGNORE INTO knowledge_items
+               (kind,title,content,source_name,license,url,tags,lang,difficulty,tier,
+                sha256,verified,fetched_at,created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,?)""",
+            [row + (time.strftime("%Y-%m-%dT%H:%M:%S%z"),) for row in payload])
+        self.conn.commit()
+        after = self.conn.execute("SELECT COUNT(*) FROM knowledge_items").fetchone()[0]
+        return after - before
+
     # -- reading ----------------------------------------------------------
     @staticmethod
     def read_item_file(path: Path) -> Dict:

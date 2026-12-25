@@ -75,33 +75,51 @@ class ImportResult:
                 "limit": self.limit, "notes": self.notes[:10]}
 
 
-def _iter_lmf_synsets(stream: io.BufferedIOBase) -> Iterator[Dict]:
-    """Stream WordNet-LMF ``Synset`` elements one at a time (constant memory)."""
-    for event, element in ET.iterparse(stream, events=("end",)):
-        if element.tag != "Synset":
-            continue
-        synset = {
-            "id": element.get("id", ""),
-            "ili": element.get("ili", ""),
-            "pos": element.get("partOfSpeech", ""),
-            "definitions": [], "examples": [], "lemmas": [],
-        }
-        for child in element:
-            if child.tag == "Definition":
-                text = (child.text or "").strip()
-                if text:
-                    synset["definitions"].append(text)
-            elif child.tag == "Example":
-                text = (child.text or "").strip()
-                if text:
-                    synset["examples"].append(text)
-            elif child.tag == "Lemma":
-                lemma = child.get("writtenForm", "").strip()
-                if lemma:
-                    synset["lemmas"].append(lemma)
-        element.clear()
-        if synset["definitions"] and synset["lemmas"]:
-            yield synset
+def _iter_lmf_items(stream: io.BufferedIOBase) -> Iterator[Dict]:
+    """Stream WordNet-LMF into dictionary items with constant-ish memory.
+
+    In LMF the lemmas live on ``LexicalEntry/Sense`` and point at a ``Synset``
+    by id, so the two are joined here: a map of synset id to lemmas is built as
+    entries stream past, and each ``Synset`` is emitted as soon as it appears.
+    """
+    lemmas_by_synset: Dict[str, List[str]] = {}
+    pos_by_synset: Dict[str, str] = {}
+    for _event, element in ET.iterparse(stream, events=("end",)):
+        if element.tag == "LexicalEntry":
+            lemma = ""
+            pos = ""
+            for child in element:
+                if child.tag == "Lemma":
+                    lemma = child.get("writtenForm", "").strip()
+                    pos = child.get("partOfSpeech", "") or pos
+                elif child.tag == "Sense":
+                    synset_id = child.get("synset", "")
+                    if synset_id and lemma:
+                        lemmas_by_synset.setdefault(synset_id, []).append(lemma)
+                        if pos:
+                            pos_by_synset.setdefault(synset_id, pos)
+            element.clear()
+        elif element.tag == "Synset":
+            synset_id = element.get("id", "")
+            item = {
+                "id": synset_id,
+                "ili": element.get("ili", ""),
+                "pos": element.get("partOfSpeech", "") or pos_by_synset.get(synset_id, ""),
+                "definitions": [], "examples": [],
+                "lemmas": lemmas_by_synset.pop(synset_id, []),
+            }
+            for child in element:
+                if child.tag == "Definition":
+                    text = (child.text or "").strip()
+                    if text:
+                        item["definitions"].append(text)
+                elif child.tag == "Example":
+                    text = (child.text or "").strip()
+                    if text:
+                        item["examples"].append(text)
+            element.clear()
+            if item["definitions"]:
+                yield item
 
 
 class LexiconImporter:
@@ -155,7 +173,7 @@ class LexiconImporter:
 
     # -- WordNet / OMW ----------------------------------------------------
     def import_lmf(self, path: Path, source_key: str, *, limit: Optional[int] = None,
-                   lang: str = "en") -> ImportResult:
+                   lang: str = "en", write_files: bool = False, batch_size: int = 500) -> ImportResult:
         source = SOURCES[source_key]
         result = ImportResult(source=source["name"], limit=limit)
         started = time.time()
@@ -164,21 +182,40 @@ class LexiconImporter:
             result.notes.append(f"file not found: {path}")
             return result
         stream = self._open_maybe_gzip(path)
+        batch: List[Dict] = []
         try:
-            for synset in _iter_lmf_synsets(stream):
-                if limit is not None and result.imported >= limit:
+            for synset in _iter_lmf_items(stream):
+                if limit is not None and result.imported + len(batch) >= limit:
                     break
-                title = f"كلمة: {synset['lemmas'][0]} ({synset['pos']})"
-                body = (f"{' / '.join(synset['lemmas'][:6])}\n"
+                lemma = synset["lemmas"][0] if synset["lemmas"] else synset["id"]
+                title = f"كلمة: {lemma} ({synset['pos'] or 'unknown'})"
+                body = (f"{' / '.join(synset['lemmas'][:6]) or synset['id']}\n"
                         f"pos: {synset['pos']}\n"
                         f"تعريف: {' | '.join(synset['definitions'][:3])}\n")
                 if synset["examples"]:
                     body += f"أمثلة: {' | '.join(synset['examples'][:2])}\n"
-                kid = self._store(title=title, body=body, source=source, kind="lexicon",
-                                  tags=["lexicon", synset["pos"] or "unknown", source_key], lang=lang)
-                result.imported += 1 if kid else 0
-                result.skipped += 0 if kid else 1
+                if write_files:
+                    kid = self._store(title=title, body=body, source=source, kind="lexicon",
+                                      tags=["lexicon", synset["pos"] or "unknown", source_key],
+                                      lang=lang)
+                    result.imported += 1 if kid else 0
+                    result.skipped += 0 if kid else 1
+                else:
+                    batch.append({"title": title, "content": body, "kind": "lexicon",
+                                  "source_name": source["name"], "license": source["license"],
+                                  "url": source["url"], "tags": ["lexicon", synset["pos"] or "unknown",
+                                                                 source_key],
+                                  "lang": lang, "tier": "learned"})
+                    if len(batch) >= batch_size:
+                        inserted = self.store.store_bulk(batch)
+                        result.imported += inserted
+                        result.skipped += len(batch) - inserted
+                        batch = []
                 result.bytes_read = stream.tell() if hasattr(stream, "tell") else 0
+            if batch:
+                inserted = self.store.store_bulk(batch)
+                result.imported += inserted
+                result.skipped += len(batch) - inserted
         finally:
             stream.close()
         result.duration_s = time.time() - started
