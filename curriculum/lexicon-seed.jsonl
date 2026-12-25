@@ -1,0 +1,114 @@
+{"en": "list", "ar": "قائمة", "gloss_en": "a set of items written or stored in order", "gloss_ar": "مجموعة عناصر مرتّبة", "pos": "term"}
+{"en": "function", "ar": "دالة", "gloss_en": "a named block of code that does a job", "gloss_ar": "كتلة كود مسمّاة تؤدي عملاً", "pos": "term"}
+{"en": "variable", "ar": "متغير", "gloss_en": "a name that refers to a value", "gloss_ar": "اسم يشير إلى قيمة", "pos": "term"}
+{"en": "error", "ar": "خطأ", "gloss_en": "a problem that stops or changes correct execution", "gloss_ar": "مشكلة توقف أو تغيّر التنفيذ الصحيح", "pos": "term"}
+{"en": "file", "ar": "ملف", "gloss_en": "a named unit of stored data on disk", "gloss_ar": "وحدة بيانات مسمّاة على القرص", "pos": "term"}
+{"en": "folder", "ar": "مجلد", "gloss_en": "a container that holds files", "gloss_ar": "حاوية تحمل ملفات", "pos": "term"}
+{"en": "command", "ar": "أمر", "gloss_en": "an instruction typed for the system to run", "gloss_ar": "تعليمة تُكتب لينفّذها النظام", "pos": "term"}
+{"en": "terminal", "ar": "طرفية", "gloss_en": "a text window where commands are typed", "gloss_ar": "نافذة نصية تُكتب فيها الأوامر", "pos": "term"}
+{"en": "network", "ar": "شبكة", "gloss_en": "connected devices that exchange data", "gloss_ar": "أجهزة متصلة تتبادل البيانات", "pos": "term"}
+{"en": "server", "ar": "خادم", "gloss_en": "a program that answers requests", "gloss_ar": "برنامج يستجيب للطلبات", "pos": "term"}
+{"en": "client", "ar": "عميل", "gloss_en": "a program that sends requests to a server", "gloss_ar": "برنامج يرسل طلبات إلى خادم", "pos": "term"}
+{"en": "data", "ar": "بيانات", "gloss_en": "facts stored or processed by a program", "gloss_ar": "حقائق يخزّنها أو يعالجها برنامج", "pos": "term"}
+{"en": "memory", "ar": "ذاكرة", "gloss_en": "the working space a program uses while running", "gloss_ar": "مساحة عمل البرنامج أثناء التشغيل", "pos": "term"}
+{"en": "process", "ar": "عملية", "gloss_en": "a running instance of a program", "gloss_ar": "نسخة برنامج قيد التشغيل", "pos": "term"}
+{"en": "bug", "ar": "عطل", "gloss_en": "a defect that makes software behave wrongly", "gloss_ar": "خلل يجعل البرنامج يعمل خطأ", "pos": "term"}
+{"en": "test", "ar": "اختبار", "gloss_en": "a check that behaviour matches expectation", "gloss_ar": "فحص يطابق السلوك المتوقع", "pos": "term"}
+{"en": "library", "ar": "مكتبة", "gloss_en": "reusable code written by someone else", "gloss_ar": "كود جاهز قابل لإعادة الاستخدام", "pos": "term"}
+{"en": "package", "ar": "حزمة", "gloss_en": "a distributable unit of software", "gloss_ar": "وحدة برمجية قابلة للتوزيع", "pos": "term"}
+{"en": "version", "ar": "إصدار", "gloss_en": "a named state of software at a point in time", "gloss_ar": "حالة مسمّاة للبرنامج في وقت ما", "pos": "term"}
+{"en": "database", "ar": "قاعدة بيانات", "gloss_en": "organised storage that can be queried", "gloss_ar": "تخزين منظّم يمكن الاستعلام فيه", "pos": "term"}
+{"en": "query", "ar": "استعلام", "gloss_en": "a request for data from a database", "gloss_ar": "طلب بيانات من قاعدة بيانات", "pos": "term"}
+{"en": "table", "ar": "جدول", "gloss_en": "rows and columns holding related data", "gloss_ar": "صفوف وأعمدة تحمل بيانات مترابطة", "pos": "term"}
+{"en": "key", "ar": "مفتاح", "gloss_en": "a value used to identify or unlock something", "gloss_ar": "قيمة تُستخدم للتعريف أو الفتح", "pos": "term"}
+{"en": "password", "ar": "كلمة مرور", "gloss_en": "a secret string that proves identity", "gloss_ar": "نص سرّي يثبت الهوية", "pos": "term"}
+{"en": "encryption", "ar": "تشفير", "gloss_en": "turning data into a form only a key can read", "gloss_ar": "تحويل البيانات لصيغة لا تُقرأ إلا بمفتاح", "pos": "term"}
+{"en": "algorithm", "ar": "خوارزمية", "gloss_en": "a finite sequence of steps that solves a problem", "gloss_ar": "خطوات محدودة تحل مشكلة", "pos": "term"}
+{"en": "loop", "ar": "حلقة", "gloss_en": "repeating a block of steps", "gloss_ar": "تكرار كتلة من الخطوات", "pos": "term"}
+{"en": "condition", "ar": "شرط", "gloss_en": "an expression that is true or false", "gloss_ar": "تعبير صحيح أو خاطئ", "pos": "term"}
+{"en": "input", "ar": "مدخل", "gloss_en": "data that goes into a program", "gloss_ar": "بيانات تدخل البرنامج", "pos": "term"}
+{"en": "output", "ar": "مخرج", "gloss_en": "data that comes out of a program", "gloss_ar": "بيانات تخرج من البرنامج", "pos": "term"}
+{"en": "interface", "ar": "واجهة", "gloss_en": "the boundary through which parts communicate", "gloss_ar": "الحد الذي تتواصل عبره الأجزاء", "pos": "term"}
+{"en": "module", "ar": "وحدة", "gloss_en": "a self-contained part of a program", "gloss_ar": "جزء مستقل من البرنامج", "pos": "term"}
+{"en": "documentation", "ar": "توثيق", "gloss_en": "written explanation of how software works", "gloss_ar": "شرح مكتوب لعمل البرنامج", "pos": "term"}
+{"en": "repository", "ar": "مستودع", "gloss_en": "a project folder tracked with history", "gloss_ar": "مجلد مشروع محفوظ بتاريخه", "pos": "term"}
+{"en": "commit", "ar": "تسجيل", "gloss_en": "a saved snapshot of changes", "gloss_ar": "لقطة محفوظة من التغييرات", "pos": "term"}
+{"en": "branch", "ar": "فرع", "gloss_en": "an independent line of development", "gloss_ar": "مسار تطوير مستقل", "pos": "term"}
+{"en": "merge", "ar": "دمج", "gloss_en": "joining changes from two lines", "gloss_ar": "ضم تغييرات مسارين", "pos": "term"}
+{"en": "compile", "ar": "ترجمة", "gloss_en": "turning source code into an executable form", "gloss_ar": "تحويل الكود إلى صيغة قابلة للتنفيذ", "pos": "term"}
+{"en": "runtime", "ar": "وقت التشغيل", "gloss_en": "the period or environment while a program runs", "gloss_ar": "الفترة أو البيئة التي يعمل فيها البرنامج", "pos": "term"}
+{"en": "syntax", "ar": "صياغة", "gloss_en": "the rules that decide valid code structure", "gloss_ar": "قواعد تحدد صحة بنية الكود", "pos": "term"}
+{"en": "debug", "ar": "تصحيح", "gloss_en": "finding and fixing a defect", "gloss_ar": "إيجاد الخلل وإصلاحه", "pos": "term"}
+{"en": "backup", "ar": "نسخة احتياطية", "gloss_en": "a copy kept to restore data later", "gloss_ar": "نسخة تُحفظ للاستعادة لاحقاً", "pos": "term"}
+{"en": "encrypt", "ar": "يشفّر", "gloss_en": "to convert data so it cannot be read without a key", "gloss_ar": "تحويل البيانات لتصبح غير مقروءة بلا مفتاح", "pos": "term"}
+{"en": "download", "ar": "تنزيل", "gloss_en": "to copy data from a remote system to yours", "gloss_ar": "نسخ بيانات من نظام بعيد إلى نظامك", "pos": "term"}
+{"en": "upload", "ar": "رفع", "gloss_en": "to send data from your system to a remote one", "gloss_ar": "إرسال بيانات من نظامك إلى نظام بعيد", "pos": "term"}
+{"en": "install", "ar": "تثبيت", "gloss_en": "to put software on a system so it can run", "gloss_ar": "وضع البرنامج على النظام ليعمل", "pos": "term"}
+{"en": "update", "ar": "تحديث", "gloss_en": "to replace software or data with a newer version", "gloss_ar": "استبدال البرنامج أو البيانات بنسخة أحدث", "pos": "term"}
+{"en": "permission", "ar": "صلاحية", "gloss_en": "the right to perform an action", "gloss_ar": "الحق في تنفيذ عملية", "pos": "term"}
+{"en": "secure", "ar": "آمن", "gloss_en": "protected against unauthorised access", "gloss_ar": "محمي من الوصول غير المصرّح", "pos": "term"}
+{"en": "dictionary", "ar": "قاموس", "gloss_en": "a collection of words with their meanings", "gloss_ar": "مجموعة كلمات مع معانيها", "pos": "term"}
+{"en": "definition", "ar": "تعريف", "gloss_en": "a statement that explains a term's meaning", "gloss_ar": "عبارة تشرح معنى مصطلح", "pos": "term"}
+{"en": "example", "ar": "مثال", "gloss_en": "a case that shows how something is used", "gloss_ar": "حالة تُظهر كيفية الاستخدام", "pos": "term"}
+{"en": "exercise", "ar": "تمرين", "gloss_en": "a practice task to build a skill", "gloss_ar": "مهمة تدريبية لبناء مهارة", "pos": "term"}
+{"en": "question", "ar": "سؤال", "gloss_en": "a request for information", "gloss_ar": "طلب معلومة", "pos": "term"}
+{"en": "answer", "ar": "جواب", "gloss_en": "a response to a question", "gloss_ar": "رد على سؤال", "pos": "term"}
+{"en": "learn", "ar": "يتعلّم", "gloss_en": "to gain knowledge or skill", "gloss_ar": "اكتساب معرفة أو مهارة", "pos": "term"}
+{"en": "teach", "ar": "يعلّم", "gloss_en": "to help someone learn", "gloss_ar": "مساعدة غيرك على التعلم", "pos": "term"}
+{"en": "understand", "ar": "يفهم", "gloss_en": "to grasp meaning or reason", "gloss_ar": "إدراك المعنى أو السبب", "pos": "term"}
+{"en": "store", "ar": "يخزّن", "gloss_en": "to keep data for later use", "gloss_ar": "حفظ البيانات للاستخدام لاحقاً", "pos": "term"}
+{"en": "search", "ar": "بحث", "gloss_en": "to look for something in data", "gloss_ar": "البحث عن شيء داخل البيانات", "pos": "term"}
+{"en": "sort", "ar": "ترتيب", "gloss_en": "to arrange items by a rule", "gloss_ar": "ترتيب العناصر وفق قاعدة", "pos": "term"}
+{"en": "count", "ar": "عدّ", "gloss_en": "to find how many items exist", "gloss_ar": "إيجاد عدد العناصر", "pos": "term"}
+{"en": "average", "ar": "متوسط", "gloss_en": "the sum divided by the number of items", "gloss_ar": "المجموع مقسوماً على العدد", "pos": "term"}
+{"en": "percent", "ar": "نسبة مئوية", "gloss_en": "a part expressed out of one hundred", "gloss_ar": "جزء من مئة", "pos": "term"}
+{"en": "file system", "ar": "نظام ملفات", "gloss_en": "the structure that organises files on a device", "gloss_ar": "البنية التي تنظّم الملفات على جهاز", "pos": "term"}
+{"en": "path", "ar": "مسار", "gloss_en": "the address of a file or folder", "gloss_ar": "عنوان ملف أو مجلد", "pos": "term"}
+{"en": "directory", "ar": "دليل", "gloss_en": "another word for a folder", "gloss_ar": "كلمة أخرى للمجلد", "pos": "term"}
+{"en": "text", "ar": "نص", "gloss_en": "written characters treated as data", "gloss_ar": "حروف مكتوبة تُعامل كبيانات", "pos": "term"}
+{"en": "number", "ar": "عدد", "gloss_en": "a value that can be counted or measured", "gloss_ar": "قيمة تُعدّ أو تُقاس", "pos": "term"}
+{"en": "image", "ar": "صورة", "gloss_en": "a visual file made of pixels", "gloss_ar": "ملف بصري مكوّن من نقاط", "pos": "term"}
+{"en": "video", "ar": "فيديو", "gloss_en": "a sequence of images shown over time", "gloss_ar": "تسلسل صور تُعرض مع الوقت", "pos": "term"}
+{"en": "audio", "ar": "صوت", "gloss_en": "recorded sound data", "gloss_ar": "بيانات صوت مسجّلة", "pos": "term"}
+{"en": "device", "ar": "جهاز", "gloss_en": "a physical machine that runs software", "gloss_ar": "آلة مادية تشغّل البرمجيات", "pos": "term"}
+{"en": "phone", "ar": "هاتف", "gloss_en": "a mobile device for calls and apps", "gloss_ar": "جهاز محمول للاتصال والتطبيقات", "pos": "term"}
+{"en": "battery", "ar": "بطارية", "gloss_en": "the power source of a portable device", "gloss_ar": "مصدر طاقة الجهاز المحمول", "pos": "term"}
+{"en": "storage", "ar": "تخزين", "gloss_en": "space where data is kept permanently", "gloss_ar": "مساحة تُحفظ فيها البيانات بشكل دائم", "pos": "term"}
+{"en": "performance", "ar": "أداء", "gloss_en": "how fast or efficiently software runs", "gloss_ar": "سرعة أو كفاءة عمل البرنامج", "pos": "term"}
+{"en": "security", "ar": "أمان", "gloss_en": "protection of data and systems", "gloss_ar": "حماية البيانات والأنظمة", "pos": "term"}
+{"en": "privacy", "ar": "خصوصية", "gloss_en": "control over who can see your data", "gloss_ar": "التحكم في من يرى بياناتك", "pos": "term"}
+{"en": "internet", "ar": "إنترنت", "gloss_en": "the global network of connected computers", "gloss_ar": "الشبكة العالمية للأجهزة المتصلة", "pos": "term"}
+{"en": "website", "ar": "موقع", "gloss_en": "pages served over the web", "gloss_ar": "صفحات تُقدَّم عبر الويب", "pos": "term"}
+{"en": "browser", "ar": "متصفح", "gloss_en": "software that displays web pages", "gloss_ar": "برنامج يعرض صفحات الويب", "pos": "term"}
+{"en": "page", "ar": "صفحة", "gloss_en": "one document shown by a browser", "gloss_ar": "مستند يعرضه المتصفح", "pos": "term"}
+{"en": "style", "ar": "تنسيق", "gloss_en": "rules for how content looks", "gloss_ar": "قواعد لشكل المحتوى", "pos": "term"}
+{"en": "layout", "ar": "تخطيط", "gloss_en": "the arrangement of elements on screen", "gloss_ar": "ترتيب العناصر على الشاشة", "pos": "term"}
+{"en": "button", "ar": "زر", "gloss_en": "an element you press to trigger an action", "gloss_ar": "عنصر يُضغط لتنفيذ عملية", "pos": "term"}
+{"en": "form", "ar": "نموذج", "gloss_en": "a set of fields that collects input", "gloss_ar": "مجموعة حقول تجمع مدخلات", "pos": "term"}
+{"en": "event", "ar": "حدث", "gloss_en": "a signal that something happened", "gloss_ar": "إشارة إلى وقوع شيء", "pos": "term"}
+{"en": "function call", "ar": "استدعاء", "gloss_en": "using a function by its name with inputs", "gloss_ar": "استخدام الدالة باسمها مع مدخلات", "pos": "term"}
+{"en": "parameter", "ar": "معامل", "gloss_en": "a named input a function accepts", "gloss_ar": "مدخل مسمّى تقبله الدالة", "pos": "term"}
+{"en": "return value", "ar": "قيمة مرجعة", "gloss_en": "the result a function hands back", "gloss_ar": "النتيجة التي تعيدها الدالة", "pos": "term"}
+{"en": "condition true", "ar": "صحيح", "gloss_en": "a state where a condition holds", "gloss_ar": "حالة يتحقق فيها الشرط", "pos": "term"}
+{"en": "condition false", "ar": "خاطئ", "gloss_en": "a state where a condition does not hold", "gloss_ar": "حالة لا يتحقق فيها الشرط", "pos": "term"}
+{"en": "increment", "ar": "زيادة", "gloss_en": "to add a fixed amount to a value", "gloss_ar": "إضافة مقدار ثابت إلى قيمة", "pos": "term"}
+{"en": "decrement", "ar": "نقصان", "gloss_en": "to subtract a fixed amount from a value", "gloss_ar": "طرح مقدار ثابت من قيمة", "pos": "term"}
+{"en": "format", "ar": "صيغة", "gloss_en": "the agreed structure of data", "gloss_ar": "البنية المتفق عليها للبيانات", "pos": "term"}
+{"en": "encoding", "ar": "ترميز", "gloss_en": "how characters are stored as bytes", "gloss_ar": "كيف تُخزَّن الحروف كبايتات", "pos": "term"}
+{"en": "unicode", "ar": "يونيكود", "gloss_en": "a standard that assigns a number to every character", "gloss_ar": "معيار يعطي رقماً لكل حرف", "pos": "term"}
+{"en": "cache", "ar": "ذاكرة وسيطة", "gloss_en": "fast storage for data used often", "gloss_ar": "تخزين سريع لبيانات كثيرة الاستخدام", "pos": "term"}
+{"en": "queue", "ar": "طابور", "gloss_en": "a line where items leave in arrival order", "gloss_ar": "صف تخرج منه العناصر بترتيب وصولها", "pos": "term"}
+{"en": "stack", "ar": "مكدس", "gloss_en": "a structure where the last item leaves first", "gloss_ar": "بنية يخرج منها آخر عنصر أولاً", "pos": "term"}
+{"en": "index", "ar": "فهرس", "gloss_en": "a structure that speeds up lookup", "gloss_ar": "بنية تسرّع البحث", "pos": "term"}
+{"en": "transaction", "ar": "معاملة", "gloss_en": "a group of operations that all succeed or none", "gloss_ar": "عمليات تنجح كلها أو لا شيء", "pos": "term"}
+{"en": "migration", "ar": "ترحيل", "gloss_en": "a controlled change to a data schema", "gloss_ar": "تغيير منظّم لمخطط البيانات", "pos": "term"}
+{"en": "checkpoint", "ar": "نقطة حفظ", "gloss_en": "a saved state that work can resume from", "gloss_ar": "حالة محفوظة يمكن الاستكمال منها", "pos": "term"}
+{"en": "training", "ar": "تدريب", "gloss_en": "adjusting model weights with data", "gloss_ar": "تعديل أوزان النموذج بالبيانات", "pos": "term"}
+{"en": "model", "ar": "نموذج", "gloss_en": "a mathematical structure learned from data", "gloss_ar": "بنية رياضية تتعلم من البيانات", "pos": "term"}
+{"en": "weight", "ar": "وزن", "gloss_en": "a number a model learns", "gloss_ar": "رقم يتعلمه النموذج", "pos": "term"}
+{"en": "prediction", "ar": "تنبؤ", "gloss_en": "a model's output for an input", "gloss_ar": "مخرج النموذج لمدخل ما", "pos": "term"}
+{"en": "accuracy", "ar": "دقة", "gloss_en": "the share of correct predictions", "gloss_ar": "نسبة التنبؤات الصحيحة", "pos": "term"}
+{"en": "sample", "ar": "عينة", "gloss_en": "one item taken from a dataset", "gloss_ar": "عنصر مأخوذ من مجموعة بيانات", "pos": "term"}
+{"en": "dataset", "ar": "مجموعة بيانات", "gloss_en": "a collection of data used for work or training", "gloss_ar": "مجموعة بيانات للعمل أو التدريب", "pos": "term"}
+{"en": "label", "ar": "تصنيف", "gloss_en": "the correct answer attached to a sample", "gloss_ar": "الإجابة الصحيحة المرتبطة بعينة", "pos": "term"}
+{"en": "feature", "ar": "خاصية", "gloss_en": "a measurable input used by a model", "gloss_ar": "مدخل قابل للقياس يستخدمه النموذج", "pos": "term"}

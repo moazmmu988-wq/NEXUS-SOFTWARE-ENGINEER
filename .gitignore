@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+*.db
+*.db-wal
+*.db-shm
+checkpoints/
+reports/
+nexus-run/
+.pytest_cache/
+*.egg-info/

@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nexus-software-engineer"
+version = "1.0.0"
+description = "Local, self-directed software engineering system for Android/Termux"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "fastapi>=0.110", "uvicorn>=0.27"]
+
+[tool.setuptools]
+packages = ["nexus", "nexus.model", "nexus.training", "nexus.research",
+            "nexus.learning", "nexus.agents", "nexus.lab", "nexus.api"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

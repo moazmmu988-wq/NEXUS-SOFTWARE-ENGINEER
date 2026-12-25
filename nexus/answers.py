@@ -1,0 +1,286 @@
+"""The answer path: retrieve from the authored corpus first, cite it, or say "I don't know".
+
+Order of work for one question:
+
+1. Summary intents ("ماذا تعلمت؟" / "ماذا تعرف؟") are answered from the store,
+   each from its own tier: what was read, versus what is actually known.
+2. A term lookup goes to the authored curriculum dictionary, which carries a
+   short definition, a long explanation, a plain-language explanation, an
+   example and Q&A. The answer names the entry it used.
+3. Otherwise full-text search over the stored tier: lessons, concepts, verified
+   examples, and knowledge the user validated.
+4. Lexicon entries (WordNet, Wiktionary, the seed) are used only as a last
+   resort and always labelled as a language definition, never as a programming
+   explanation.
+5. Nothing matches: NEXUS says it does not know and says how to add material.
+   It does not generate an answer from the nucleus and present it as knowledge.
+"""
+from __future__ import annotations
+
+import re
+import sqlite3
+from dataclasses import dataclass
+from typing import Dict, List, Optional
+
+from . import db
+from .curriculum import Curriculum
+from .research.engine import query_terms
+
+SUMMARY_KNOW = ("ماذا تعرف", "ما الذي تعرفه", "what do you know", "ماذا تعرف فعلا",
+                "ما معرفتك", "what do you actually know")
+SUMMARY_LEARN = ("ماذا تعلمت", "من أين تعلمت", "من اي مصدر", "من أي مصدر",
+                 "what did you learn", "where did you learn", "ما مصادرك")
+PROGRAMMING_KINDS = ("lesson", "dictionary", "concept", "verified-example", "user-file", "doc")
+
+ARABIC_STOP = {"ما", "هو", "هي", "في", "من", "على", "عن", "الى", "إلى", "كيف", "لماذا",
+               "ماذا", "هل", "مع", "أن", "ان", "و", "the", "what", "is", "how", "why",
+               "a", "an", "of", "to", "in", "do", "does", "you", "your"}
+
+
+def _norm(text: str) -> str:
+    text = text.lower().strip()
+    text = re.sub(r"[^\w\u0600-\u06ff\s-]+", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+@dataclass
+class Hit:
+    kind: str
+    title: str
+    body: str
+    source: str
+    license: str
+    url: str
+    file: str
+    tier: str
+    item_id: Optional[int] = None
+    score: float = 0.0
+
+    def citation(self, n: int) -> Dict:
+        return {"n": n, "title": self.title, "source": self.source,
+                "license": self.license, "url": self.url, "file": self.file,
+                "tier": self.tier, "kind": self.kind, "item_id": self.item_id}
+
+
+class CorpusIndex:
+    """In-memory index over the authored curriculum (rebuilt when the file changes)."""
+
+    def __init__(self, root=None):
+        self.curriculum = Curriculum(root)
+        self._entries: List[Dict] = []
+        self._stamp = 0.0
+        self.refresh()
+
+    def refresh(self) -> None:
+        path = self.curriculum.root / "dictionary.jsonl"
+        try:
+            stamp = path.stat().st_mtime
+        except OSError:
+            stamp = 0.0
+        if stamp == self._stamp and self._entries:
+            return
+        self._entries = self.curriculum.entries()
+        self._stamp = stamp
+
+    def lookup(self, question: str) -> Optional[Dict]:
+        self.refresh()
+        q = _norm(question)
+        if not q:
+            return None
+        words = [w for w in q.split() if w not in ARABIC_STOP]
+        best: Optional[Dict] = None
+        best_score = 0
+        for entry in self._entries:
+            names = {_norm(entry.get("term_en", "")), _norm(entry.get("term_ar", ""))}
+            score = 0
+            if q in names:
+                score = 100
+            else:
+                for name in names:
+                    if name and name in q:
+                        score = max(score, 60 + len(name))
+                joined = " ".join(words)
+                if joined and any(name and name in joined for name in names):
+                    score = max(score, 40)
+            if score > best_score:
+                best, best_score = entry, score
+        return best if best_score >= 40 else None
+
+
+class Answerer:
+    def __init__(self, conn: sqlite3.Connection, index: Optional[CorpusIndex] = None):
+        self.conn = conn
+        self.index = index or CorpusIndex()
+
+    # -- public -----------------------------------------------------------
+    def answer(self, question: str, limit: int = 4, lang: str = "ar") -> Dict:
+        question = (question or "").strip()
+        lang = "en" if str(lang).lower().startswith("en") else "ar"
+        if not question:
+            return self._reply("اكتب سؤالاً أولاً.", [], False, "none")
+
+        low = _norm(question)
+        if any(_norm(intent) in low for intent in SUMMARY_LEARN):
+            return self._learned_summary()
+        if any(_norm(intent) in low for intent in SUMMARY_KNOW):
+            return self._known_summary()
+
+        entry = self.index.lookup(question)
+        if entry is not None:
+            return self._from_entry(entry, lang)
+
+        hits = self._search(question, limit=limit)
+        if hits:
+            return self._from_hits(question, hits)
+        return self._unknown(question)
+
+    # -- summaries --------------------------------------------------------
+    def _learned_summary(self) -> Dict:
+        stats = db.knowledge_stats(self.conn)
+        rows = self.conn.execute(
+            """SELECT * FROM knowledge_items WHERE tier='learned'
+               ORDER BY id DESC LIMIT 8""").fetchall()
+        lines = [f"قرأت وحفظت {stats['tiers'].get('learned', 0)} مادة خام، "
+                 f"واستنتجت {stats['tiers'].get('understood', 0)} مفهوماً، "
+                 f"و{stats['tiers'].get('stored', 0)} عنصراً صار معرفة مخزّنة معتمدة."]
+        sources = []
+        for n, row in enumerate(rows, start=1):
+            lines.append(f"{n}. {row['title']} — من {row['source_name'] or 'مصدر غير معروف'} "
+                         f"({row['license'] or 'بلا ترخيص'})")
+            sources.append({"n": n, "title": row["title"], "source": row["source_name"],
+                            "license": row["license"], "url": row["url"],
+                            "file": row["file_path"], "tier": row["tier"],
+                            "kind": row["kind"], "item_id": row["id"]})
+        if not rows:
+            lines.append("لم أقرأ شيئاً بعد. شغّل بحثاً أو ضع ملفاً في مجلد inbox.")
+        return self._reply("\n".join(lines), sources, bool(rows), "learned-summary")
+
+    def _known_summary(self) -> Dict:
+        stats = db.knowledge_stats(self.conn)
+        rows = self.conn.execute(
+            """SELECT * FROM knowledge_items WHERE tier='stored'
+               AND kind IN ('lesson','dictionary','concept','verified-example','user-file','doc')
+               ORDER BY id DESC LIMIT 8""").fetchall()
+        lines = [f"أعرف {stats['tiers'].get('stored', 0)} عنصراً مخزّناً: "
+                 f"{stats['tiers'].get('stored', 0) - stats['tiers'].get('learned', 0)} منها معرفة معتمدة، "
+                 f"و{stats['rejected_validations']} عنصراً رُفض في التحقق."]
+        sources = []
+        for n, row in enumerate(rows, start=1):
+            lines.append(f"{n}. {row['title']} [{row['kind']}]")
+            sources.append({"n": n, "title": row["title"], "source": row["source_name"],
+                            "license": row["license"], "url": row["url"],
+                            "file": row["file_path"], "tier": row["tier"],
+                            "kind": row["kind"], "item_id": row["id"]})
+        lexicon = self.conn.execute(
+            "SELECT COUNT(*) c FROM knowledge_items WHERE kind='lexicon' AND tier='stored'").fetchone()["c"]
+        if lexicon:
+            lines.append(f"بالإضافة إلى {lexicon} مدخلاً معجمياً (كلمات ومعانيها) من قواميس مفتوحة.")
+        if not rows:
+            lines.append("لا أعرف شيئاً بعد من المنهج. ثبّت المنهج: python -m nexus.cli curriculum install")
+        return self._reply("\n".join(lines), sources, bool(rows), "stored-summary")
+
+    # -- corpus entry -----------------------------------------------------
+    def _from_entry(self, entry: Dict, lang: str = "ar") -> Dict:
+        if lang == "en":
+            parts = [f"**{entry.get('term_en','')} / {entry.get('term_ar','')}**",
+                     f"Short definition: {entry.get('definition_short_en','')}",
+                     f"Explanation: {entry.get('explanation_long_en','')}",
+                     f"In plain words: {entry.get('explanation_simple_en','')}"]
+            if entry.get("example"):
+                parts.append("Example:\n" + entry["example"])
+        else:
+            parts = [f"**{entry.get('term_ar','')} / {entry.get('term_en','')}**",
+                     f"تعريف قصير: {entry.get('definition_short','')}",
+                     f"شرح: {entry.get('explanation_long','')}",
+                     f"ببساطة: {entry.get('explanation_simple','')}"]
+            if entry.get("example"):
+                parts.append("مثال:\n" + entry["example"])
+        qa = entry.get("questions") or []
+        if qa:
+            parts.append("أسئلة شائعة:" if lang == "ar" else "Common questions (Arabic):")
+            parts.extend(f"- {item['q']}\n  {item['a']}" for item in qa[:3])
+        if entry.get("exercise"):
+            parts.append(("تمرين: " if lang == "ar" else "Exercise: ") + entry["exercise"])
+        source = {"n": 1, "title": f"{entry.get('term_en')} / {entry.get('term_ar')} — NEXUS curriculum",
+                  "source": entry.get("source", "NEXUS curriculum"),
+                  "license": entry.get("license", "CC0-1.0"),
+                  "url": f"curriculum://dictionary/{entry.get('id','')}",
+                  "file": "curriculum/dictionary.jsonl", "tier": "stored",
+                  "kind": "corpus-entry", "item_id": None}
+        return self._reply("\n\n".join(parts), [source], True, "corpus-entry")
+
+    # -- store search -----------------------------------------------------
+    def _search(self, question: str, limit: int = 4) -> List[Hit]:
+        rows = db.search_knowledge(self.conn, question, limit=limit * 3, tier="stored")
+        hits: List[Hit] = []
+        for row in rows:
+            kind = row["kind"] or "doc"
+            priority = 2.0 if kind in PROGRAMMING_KINDS else (1.0 if kind == "lexicon" else 1.5)
+            hits.append(Hit(kind=kind, title=row["title"], body=row["content"] or "",
+                            source=row["source_name"], license=row["license"],
+                            url=row["url"], file=row["file_path"], tier=row["tier"],
+                            item_id=row["id"], score=priority))
+        hits.sort(key=lambda h: h.score, reverse=True)
+        return hits[:limit]
+
+    def _from_hits(self, question: str, hits: List[Hit]) -> Dict:
+        terms = query_terms(question)
+        programming = [h for h in hits if h.kind in PROGRAMMING_KINDS]
+        if not programming:
+            return self._lexicon_only(hits)
+        lines, sources = [], []
+        for n, hit in enumerate(hits, start=1):
+            snippet = self._snippet(hit.body, terms)
+            label = "تعريف لغوي" if hit.kind == "lexicon" else hit.kind
+            lines.append(f"{snippet} [{n}] ({label})")
+            sources.append(hit.citation(n))
+        note = ""
+        if any(h.kind == "lexicon" for h in hits):
+            note = ("\n\nملاحظة: بعض ما سبق تعريف لغوي من قاموس، وليس شرحاً برمجياً. "
+                    "شرح البرمجة يأتي من منهج NEXUS.")
+        return self._reply("\n\n".join(lines) + note, sources, True, "stored-search")
+
+    def _lexicon_only(self, hits: List[Hit]) -> Dict:
+        lines = ["هذه الكلمة موجودة في القاموس المرفق، لكن المنهج البرمجي لا يشرحها بعد:"]
+        sources = []
+        for n, hit in enumerate(hits, start=1):
+            lines.append(f"{self._snippet(hit.body, [])} [{n}]")
+            sources.append(hit.citation(n))
+        lines.append("\nهذا تعريف لغوي، وليس شرحاً برمجياً.")
+        return self._reply("\n".join(lines), sources, True, "lexicon-only")
+
+    def _snippet(self, body: str, terms: List[str]) -> str:
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?؟\n])\s+", body) if len(s.strip()) > 20]
+        if terms:
+            scored = [(sum(1 for t in terms if t in s.lower()), s) for s in sentences]
+            scored.sort(key=lambda p: p[0], reverse=True)
+            best = [s for score, s in scored[:2] if score > 0]
+            if best:
+                return " ".join(best)[:600]
+        return " ".join(sentences[:2])[:600] or body[:400]
+
+    # -- fallback ---------------------------------------------------------
+    def _unknown(self, question: str) -> Dict:
+        return self._reply(
+            "لا أعرف. لا يوجد في المنهج ولا في معرفتي المخزّنة ما يجيب عن هذا السؤال، "
+            "ولن أخترع جواباً.\n\n"
+            "ما يمكنك فعله:\n"
+            "- أضف ملفاً إلى مجلد inbox ثم شغّل الاستلام.\n"
+            "- شغّل بحثاً من المصادر الرسمية: python -m nexus.cli research \"الموضوع\".\n"
+            "- ابحث عن مصطلح آخر، فالسؤال قد يستخدم كلمة غير موجودة في المنهج.",
+            [], False, "unknown")
+
+    @staticmethod
+    def _reply(text: str, sources: List[Dict], found: bool, route: str) -> Dict:
+        steps = {
+            "corpus-entry": "بحث في قاموس المنهج المرفق",
+            "stored-search": "بحث نصي في الطبقة المخزّنة",
+            "lexicon-only": "لم يوجد شرح برمجي؛ عرض تعريف لغوي",
+            "learned-summary": "عرض ما قُرئ ومصادره",
+            "stored-summary": "عرض المعرفة المخزّنة",
+            "unknown": "لا نتيجة في أي طبقة",
+        }
+        return {"answer": text, "sources": sources, "found": found, "route": route,
+                "trace": steps.get(route, route),
+                "consulted": [{"title": s.get("title"), "tier": s.get("tier"),
+                               "kind": s.get("kind")} for s in sources]}

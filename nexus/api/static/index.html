@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEXUS SOFTWARE ENGINEER</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header>
+  <h1>NEXUS SOFTWARE ENGINEER</h1>
+  <p id="subtitle">مساعد هندسي محلي يعمل على الهاتف</p>
+</header>
+
+<nav id="tabs">
+  <button data-tab="chat" class="active">المحادثة</button>
+  <button data-tab="memory">الذاكرة</button>
+  <button data-tab="sources">المصادر</button>
+  <button data-tab="learning">التعلّم</button>
+  <button data-tab="training">التدريب</button>
+  <button data-tab="models">النماذج</button>
+  <button data-tab="projects">المشاريع</button>
+  <button data-tab="lab">المختبر</button>
+  <button data-tab="settings">الإعدادات</button>
+</nav>
+
+<main>
+  <section id="tab-chat" class="tab active">
+    <div id="chat-log"></div>
+    <form id="chat-form">
+      <input id="chat-input" placeholder="اسأل: ماذا تعلمت؟ ومن أي مصدر؟" required>
+      <button type="submit">إرسال</button>
+    </form>
+    <div id="chat-sources"></div>
+  </section>
+
+  <section id="tab-memory" class="tab">
+    <div class="row">
+      <input id="memory-search" placeholder="ابحث في الذاكرة">
+      <button id="memory-search-btn">بحث</button>
+      <button id="rebuild-btn">إعادة بناء الفهرس من الملفات</button>
+    </div>
+    <p class="hint">الملفات على القرص: <code id="knowledge-path">~/.nexus/knowledge</code></p>
+    <div id="memory-list"></div>
+  </section>
+
+  <section id="tab-sources" class="tab">
+    <div class="row">
+      <input id="research-input" placeholder="موضوع للبحث في المصادر الرسمية">
+      <button id="research-btn">بحث وتعلّم</button>
+    </div>
+    <div id="research-result"></div>
+    <h3>المصادر المسجّلة</h3>
+    <div id="sources-list"></div>
+    <h3>إضافة مصدر</h3>
+    <form id="source-form" class="grid">
+      <input name="name" placeholder="الاسم" required>
+      <input name="base_url" placeholder="https://..." required>
+      <input name="license" placeholder="الترخيص مثل CC-BY-4.0" required>
+      <button type="submit">إضافة</button>
+    </form>
+  </section>
+
+  <section id="tab-learning" class="tab">
+    <button id="learn-btn">تشغيل دورة تعلّم الآن</button>
+    <div id="learn-result"></div>
+    <h3>آخر الدورات</h3>
+    <div id="cycles-list"></div>
+  </section>
+
+  <section id="tab-training" class="tab">
+    <div class="row">
+      <input id="train-steps" type="number" placeholder="عدد الخطوات" value="400">
+      <label><input id="train-resume" type="checkbox"> استكمال من آخر نقطة</label>
+      <button id="train-btn">ابدأ التدريب</button>
+    </div>
+    <p class="hint">التدريب يقرأ المعرفة الموثّقة فقط، ولا يخلط الذاكرة بأوزان النموذج.</p>
+    <div id="train-result"></div>
+    <h3>سجل التجارب</h3>
+    <div id="runs-list"></div>
+  </section>
+
+  <section id="tab-models" class="tab">
+    <div id="models-list"></div>
+    <h3>المعلّم المحلي</h3>
+    <div id="teacher-status"></div>
+    <p class="hint">المعلّم اختياري ويعمل عبر localhost فقط. شغّل llama.cpp على المنفذ 8080 ثم أعد التحميل.</p>
+  </section>
+
+  <section id="tab-projects" class="tab">
+    <form id="project-form" class="grid">
+      <input name="name" placeholder="اسم المشروع" required>
+      <textarea name="request" rows="4" placeholder="اطلب مشروعاً: أريد API لإدارة المهام مع إضافة وعرض وبحث" required></textarea>
+      <button type="submit">إنشاء وتشغيل</button>
+    </form>
+    <div id="project-result"></div>
+    <div id="projects-list"></div>
+  </section>
+
+  <section id="tab-lab" class="tab">
+    <div class="row">
+      <input id="lab-command" placeholder="python3 --version">
+      <button id="lab-run-btn">تشغيل</button>
+    </div>
+    <p class="hint" id="lab-mode"></p>
+    <pre id="lab-output"></pre>
+    <h3>آخر الأوامر</h3>
+    <div id="lab-runs"></div>
+  </section>
+
+  <section id="tab-settings" class="tab">
+    <h3>مجلد الاستلام (inbox)</h3>
+    <p class="hint">ضع ملفاتك في <code id="inbox-path"></code> من Termux ثم اضغط استلام.</p>
+    <div class="row">
+      <button id="inbox-btn">استلام الملفات الآن</button>
+      <span id="inbox-files" class="hint"></span>
+    </div>
+    <div id="inbox-result"></div>
+    <h3>النسخ الاحتياطي</h3>
+    <div class="row">
+      <button id="export-btn">تصدير قاعدة المعرفة</button>
+      <input id="import-path" placeholder="/sdcard/nexus-backup.json">
+      <button id="import-btn">استيراد</button>
+    </div>
+    <div id="backup-result"></div>
+    <h3>الحالة</h3>
+    <pre id="status-json"></pre>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>
