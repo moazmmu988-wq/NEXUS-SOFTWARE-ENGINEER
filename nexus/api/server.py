@@ -72,6 +72,9 @@ class LabRequest(BaseModel):
 class ProjectRequest(BaseModel):
     name: str
     request: str
+    purpose: Optional[str] = None
+    platforms: Optional[str] = None
+    users: Optional[str] = None
 
 
 class SourceRequest(BaseModel):
@@ -444,15 +447,28 @@ def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = 
         rows = conn.execute("SELECT * FROM projects ORDER BY id DESC LIMIT 20").fetchall()
         return {"projects": [dict(row) for row in rows]}
 
+    @app.get("/api/targets")
+    def targets() -> Dict[str, Any]:
+        from ..targets import TARGETS
+        from ..testing import INTAKE_QUESTIONS
+        return {"targets": [target.to_dict() for target in TARGETS],
+                "intake_questions": INTAKE_QUESTIONS}
+
     @app.post("/api/projects")
     def create_project(payload: ProjectRequest) -> Dict[str, Any]:
-        project_id = pipeline.create_project(payload.name, payload.request)
-        return {"project_id": project_id}
+        intake = {"purpose": payload.purpose, "platforms": payload.platforms,
+                  "users": payload.users}
+        project_id = pipeline.create_project(payload.name, payload.request, intake=intake)
+        return {"project_id": project_id, "intake": intake}
 
     @app.post("/api/projects/{project_id}/run")
     def run_project(project_id: int) -> Dict[str, Any]:
+        from ..agents.pipeline import IntakeRequired
         try:
             return pipeline.run(project_id)
+        except IntakeRequired as exc:
+            raise HTTPException(428, {"message": "intake answers required",
+                                      "questions": exc.questions})
         except ValueError as exc:
             raise HTTPException(404, str(exc))
 

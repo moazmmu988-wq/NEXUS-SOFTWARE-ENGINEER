@@ -396,6 +396,10 @@ MIGRATIONS = {
         "parent_id": "INTEGER",
     },
     "projects": {
+        "purpose": "TEXT NOT NULL DEFAULT ''",
+        "platforms": "TEXT NOT NULL DEFAULT ''",
+        "users": "TEXT NOT NULL DEFAULT ''",
+        "intake_defaults": "TEXT NOT NULL DEFAULT ''",
         "review_status": "TEXT NOT NULL DEFAULT 'none'",
         "review_comments": "TEXT NOT NULL DEFAULT ''",
         "reviewed_at": "TEXT NOT NULL DEFAULT ''",
@@ -851,6 +855,13 @@ def delete_knowledge(conn, knowledge_id: int) -> Dict:
         except OSError:
             removed_file = False
     return {"deleted": True, "title": row["title"], "file_removed": removed_file}
+
+
+def set_project_intake(conn, project_id: int, *, purpose: str, platforms: str, users: str,
+                       defaults_used: str = "") -> None:
+    conn.execute("UPDATE projects SET purpose=?, platforms=?, users=?, intake_defaults=?, updated_at=? WHERE id=?",
+                 (purpose, platforms, users, defaults_used, now(), project_id))
+    conn.commit()
 
 
 def set_project_review(conn, project_id: int, status: str, comments: str = "") -> None:

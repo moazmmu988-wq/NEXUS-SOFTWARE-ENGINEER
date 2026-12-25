@@ -223,12 +223,24 @@ def cmd_knowledge(args) -> int:
 
 
 def cmd_project(args) -> int:
-    from .agents.pipeline import ProjectPipeline
+    from .agents.pipeline import IntakeRequired, ProjectPipeline
+    from .testing import INTAKE_QUESTIONS, apply_defaults
 
     conn = db.init()
     pipeline = ProjectPipeline(conn)
-    project_id = pipeline.create_project(args.name, " ".join(args.request))
-    _print_json(pipeline.run(project_id))
+    intake = {"purpose": args.purpose, "platforms": args.platforms, "users": args.users}
+    missing = [q for q in INTAKE_QUESTIONS if not str(intake.get(q["id"]) or "").strip()]
+    if missing:
+        print("قبل البناء، NEXUS يحتاج معرفة:")
+        for question in missing:
+            print(f"  - {question['question_ar']} (الافتراضي: {question['default']})")
+        print("لم تُجب، فسيُستخدم الافتراضي ويُذكر في التقرير.")
+    project_id = pipeline.create_project(args.name, " ".join(args.request), intake=intake)
+    try:
+        _print_json(pipeline.run(project_id))
+    except IntakeRequired as exc:
+        print("مرفوض: أجب عن الأسئلة أولا: " + ", ".join(q["id"] for q in exc.questions))
+        return 2
     return 0
 
 
@@ -345,6 +357,9 @@ def build_parser() -> argparse.ArgumentParser:
     project = sub.add_parser("project", help="run the engineering pipeline on a request")
     project.add_argument("name")
     project.add_argument("request", nargs="+")
+    project.add_argument("--purpose", default=None)
+    project.add_argument("--platforms", default=None)
+    project.add_argument("--users", default=None)
     project.set_defaults(func=cmd_project)
 
     lab = sub.add_parser("lab", help="run an allowlisted command in the sandbox")

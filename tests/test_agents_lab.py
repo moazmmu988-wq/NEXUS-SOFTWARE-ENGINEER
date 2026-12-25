@@ -20,10 +20,27 @@ def test_lab_runs_and_records(conn):
     assert conn.execute("SELECT COUNT(*) FROM lab_runs").fetchone()[0] == 1
 
 
+def test_intake_gate_refuses_build_without_answers(conn):
+    from nexus.agents.pipeline import IntakeRequired
+    pipeline = ProjectPipeline(conn)
+    project_id = pipeline.create_project("gate", "أريد أداة cli")
+    try:
+        pipeline.run(project_id)
+        assert False, "the build should have been refused"
+    except IntakeRequired as exc:
+        assert {question["id"] for question in exc.questions} == {"purpose", "platforms", "users"}
+
+
 def test_pipeline_builds_tests_and_reviews(conn):
     pipeline = ProjectPipeline(conn)
-    project_id = pipeline.create_project("calc", "أريد أداة cli فيها إضافة مهام وعرض قائمة وإحصاءات")
+    project_id = pipeline.create_project("calc", "أريد أداة cli فيها إضافة مهام وعرض قائمة وإحصاءات",
+                                         intake={"purpose": "إدارة مهام", "platforms": "linux",
+                                                 "users": "المستخدم"})
     result = pipeline.run(project_id)
+    assert result["tests"]["summary"]["pass"] >= 1
+    targets = {item["target"]: item["status"] for item in result["tests"]["targets"]}
+    assert targets["linux"] in ("pass", "fail")
+    assert targets["android"] == "not_applicable"  # a CLI has no web output, and says so
     assert result["status"] in ("done", "needs_work")
     assert any(task["role"] == "tester" for task in result["tasks"])
     assert "docs/review.json" in result["files"]

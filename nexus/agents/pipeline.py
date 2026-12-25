@@ -14,6 +14,8 @@ from typing import Any, Dict, List, Optional
 
 from .. import config, db
 from ..lab.runner import LabRunner
+from ..targets import resolve
+from ..testing import INTAKE_QUESTIONS, apply_defaults, intake_missing, requested_targets, run_suite
 from ..logging_setup import get_logger
 from ..teacher import Teacher
 from .architect import Architect
@@ -33,6 +35,15 @@ AGENTS = {
     "debugger": Debugger,
     "reviewer": Reviewer,
 }
+
+
+class IntakeRequired(RuntimeError):
+    """Raised when a build is asked to start before the intake questions are answered."""
+
+    def __init__(self, questions):
+        self.questions = questions
+        super().__init__("intake answers are required before building: " +
+                         ", ".join(question["id"] for question in questions))
 
 
 class ProjectPipeline:
@@ -59,18 +70,31 @@ class ProjectPipeline:
             return None, None
 
     # -- public API -------------------------------------------------------
-    def create_project(self, name: str, request: str) -> int:
+    def create_project(self, name: str, request: str, intake: Optional[Dict[str, str]] = None) -> int:
         root = self.lab.project_dir(name)
         existing = self.conn.execute("SELECT id FROM projects WHERE name=?", (name,)).fetchone()
+        project_id = (int(existing["id"]) if existing
+                      else db.create_project(self.conn, name, request, str(root)))
         if existing:
-            db.set_project_status(self.conn, existing["id"], "planning")
-            return int(existing["id"])
-        return db.create_project(self.conn, name, request, str(root))
+            db.set_project_status(self.conn, project_id, "planning")
+        if intake:
+            resolved, used = apply_defaults(intake)
+            db.set_project_intake(self.conn, project_id,
+                                  purpose=resolved["purpose"], platforms=resolved["platforms"],
+                                  users=resolved["users"], defaults_used=",".join(used))
+        return project_id
 
     def run(self, project_id: int) -> Dict[str, Any]:
         project = db.get_project(self.conn, project_id)
         if project is None:
             raise ValueError(f"project {project_id} not found")
+        # the intake gate: no build starts before the purpose and targets are known
+        intake = {"purpose": project["purpose"], "platforms": project["platforms"],
+                  "users": project["users"]} if "purpose" in project.keys() else {}
+        missing = intake_missing(intake)
+        if missing:
+            raise IntakeRequired(missing)
+        intake, defaults_used = apply_defaults(intake)
         root = Path(project["root_path"])
         root.mkdir(parents=True, exist_ok=True)
         model, tokenizer = self._load_nucleus()
@@ -132,6 +156,12 @@ class ProjectPipeline:
                             "تشخيص فشل الاختبارات", "auto")
                 tasks = db.list_tasks(self.conn, project_id)
 
+        # per-target testing: linux really runs, the others are honest profile checks
+        test_report = run_suite(root, resolve(requested_targets(intake)), self.lab, intake=intake)
+        (root / "docs" / "test-report.json").write_text(
+            json.dumps(test_report, ensure_ascii=False, indent=2), encoding="utf-8")
+        tests_failed = any(item["status"] == "fail" for item in test_report["targets"])
+
         reviewer_row = [r for r in results if r["role"] == "reviewer"]
         verdict = "unknown"
         review_path = root / "docs" / "review.json"
@@ -141,7 +171,7 @@ class ProjectPipeline:
             except json.JSONDecodeError:
                 verdict = "unknown"
         if tests_failed and verdict == "pass":
-            # a green review cannot override a red test run
+            # a green review cannot override a red test run on any target
             verdict = "needs_work"
         status = {"pass": "done", "needs_work": "needs_work", "blocked": "blocked"}.get(verdict, "review_missing")
         db.set_project_status(self.conn, project_id, status)
@@ -151,6 +181,9 @@ class ProjectPipeline:
             "tasks": results,
             "files": ctx.list_files(),
             "plan": pm_result.summary,
+            "intake": intake,
+            "intake_defaults_used": defaults_used,
+            "tests": test_report,
         }
         (root / "docs" / "build-summary.json").write_text(
             json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
