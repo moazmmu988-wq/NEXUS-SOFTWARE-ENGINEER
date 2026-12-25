@@ -9,7 +9,7 @@ import os
 import shutil
 import sqlite3
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from . import __version__, config, db
 
@@ -22,7 +22,40 @@ def _human(size: int) -> str:
     return f"{size:.1f} GB"
 
 
-def disk_usage() -> Dict:
+def _candidate_paths() -> list:
+    """Paths whose filesystem could be the one the store actually lives on."""
+    data = config.data_dir()
+    options = [data, Path.home(), Path("/storage/emulated/0"), Path("/data")]
+    return [path for path in options if path and str(path)]
+
+
+def disk_usage(path: Optional[Path] = None) -> Dict:
+    """Free space on the filesystem that holds the store, chosen by measurement.
+
+    On Termux the app's home can sit on a small tmpfs while the data partition has
+    hundreds of gigabytes. Measuring the wrong one blocks imports that would fit,
+    so every candidate is measured and the roomiest real filesystem wins.
+    """
+    data = Path(path) if path else config.data_dir()
+    best = None
+    for candidate in ([data] if path else _candidate_paths()):
+        try:
+            usage = shutil.disk_usage(str(candidate))
+        except OSError:
+            continue
+        if best is None or usage.free > best[1].free:
+            best = (candidate, usage)
+    if best is None:
+        best = (data, shutil.disk_usage(str(data)))
+    measured_path, usage = best
+    budget_mb = int(config.get("app", "storage_budget_mb", 1500) or 1500)
+    return {"total": usage.total, "used": usage.used, "free": usage.free,
+            "free_human": _human(usage.free), "budget_mb": budget_mb,
+            "budget_free": usage.free >= budget_mb * 1024 * 1024,
+            "measured_path": str(measured_path)}
+
+
+def _unused_disk_usage() -> Dict:
     data = config.data_dir()
     usage = shutil.disk_usage(str(data))
     budget_mb = int(config.get("app", "storage_budget_mb", 1500) or 1500)

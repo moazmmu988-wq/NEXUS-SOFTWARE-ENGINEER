@@ -180,6 +180,16 @@
         <button id="ingest-step" class="ghost">اسحب دفعة صغيرة</button>
         <button id="ingest-stop" class="ghost">وقف</button>
       </div>
+      <details class="amount-control">
+        <summary>أحدد الكمية بنفسي</summary>
+        <div class="row">
+          <label class="inline"><span>عدد الصفوف</span>
+            <input id="ingest-rows" type="number" min="5" max="2000" step="5" value="200">
+          </label>
+          <button id="ingest-amount">اسحب الكمية دي</button>
+        </div>
+      </details>
+      <div id="ingest-msg" class="ingest-msg" hidden></div>
       <div class="ingest-panel">
         <div class="ingest-bar"><span id="ingest-fill"></span></div>
         <div id="ingest-numbers" class="small"></div>

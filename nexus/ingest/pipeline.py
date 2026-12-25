@@ -133,13 +133,17 @@ def _chunks(text: str) -> List[str]:
 
 
 def budget_state(conn: sqlite3.Connection) -> Dict:
-    import shutil
+    """One measurement, shared with the Settings page, so both always agree."""
+    from ..health import disk_usage as measure_disk
+
     budget_mb = int(config.get("ingest", "budget_mb", DEFAULT_BUDGET_MB) or DEFAULT_BUDGET_MB)
-    usage = shutil.disk_usage(str(config.data_dir()))
+    usage = measure_disk()
     knowledge_bytes = db.db_paths()["knowledge"].stat().st_size if db.db_paths()["knowledge"].exists() else 0
     used_mb = round(knowledge_bytes / 1024 / 1024, 2)
-    free_mb = round(usage.free / 1024 / 1024, 1)
+    free_mb = round(usage["free"] / 1024 / 1024, 1)
     return {"budget_mb": budget_mb, "store_mb": used_mb, "free_mb": free_mb,
+            "free_gb": round(free_mb / 1024, 2), "budget_gb": round(budget_mb / 1024, 2),
+            "measured_path": usage.get("measured_path", ""),
             "within_budget": used_mb < budget_mb,
             "can_start": free_mb >= budget_mb,
             "shortfall_mb": round(max(0, budget_mb - free_mb), 1)}
@@ -206,6 +210,11 @@ def step(conn: sqlite3.Connection, source_key: Optional[str] = None,
         return {"pulled": 0, "stopped": "budget",
                 "reason_ar": f"وصلت للحد {state['budget_mb']} ميجا. وقفت."}
 
+    existing = conn.execute("SELECT COUNT(*) FROM ingest_jobs").fetchone()[0]
+    if not existing:
+        started = start(conn, source_key)
+        if not started.get("started"):
+            return {"pulled": 0, "reason_ar": started.get("reason_ar", "")}
     jobs = conn.execute(
         "SELECT * FROM ingest_jobs WHERE status IN ('running','idle')" +
         (" AND source_key=?" if source_key else "") +

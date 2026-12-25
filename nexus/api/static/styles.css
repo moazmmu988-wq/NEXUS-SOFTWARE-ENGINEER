@@ -377,3 +377,11 @@ button.danger { color: var(--bad); border-color: var(--bad); }
 .raw-details { margin-top: 16px; }
 .raw-details summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
 .raw-details pre { max-height: 320px; overflow: auto; font-size: .75rem; }
+
+
+/* inline ingest messages instead of browser popups */
+.ingest-msg { margin-top: 8px; padding: 8px 10px; border-radius: 9px; font-size: .85rem; }
+.ingest-msg.ok { background: rgba(79, 191, 133, .12); color: var(--ok); border: 1px solid var(--ok); }
+.ingest-msg.bad { background: rgba(208, 106, 95, .12); color: var(--bad); border: 1px solid var(--bad); }
+.amount-control { margin-top: 10px; }
+.amount-control summary { cursor: pointer; color: var(--muted); font-size: .85rem; }

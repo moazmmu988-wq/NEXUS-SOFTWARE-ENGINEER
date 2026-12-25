@@ -667,12 +667,39 @@ if (exportChat) exportChat.addEventListener("click", () => {
 const ingestStart = $("ingest-start");
 if (ingestStart) ingestStart.addEventListener("click", async () => {
   const result = await api("/api/ingest/start", {method: "POST", body: JSON.stringify({})});
-  if (!result.started) alert(result.reason_ar || "مفيش مساحة");
+  const msg = $("ingest-msg");
+  if (msg) {
+    msg.hidden = false;
+    msg.className = "ingest-msg " + (result.started ? "ok" : "bad");
+    msg.textContent = result.started ? "بدأ الاستيراد في السيرفر — هيكمل حتى لو قفلت الصفحة."
+                                     : (result.reason_ar || "مفيش مساحة كفاية");
+  }
   loadIngest();
 });
 const ingestStep = $("ingest-step");
 if (ingestStep) ingestStep.addEventListener("click", async () => {
-  await api("/api/ingest/step", {method: "POST", body: JSON.stringify({rows: 20})});
+  const msg = $("ingest-msg");
+  const result = await api("/api/ingest/step", {method: "POST", body: JSON.stringify({rows: 40})});
+  if (msg) {
+    msg.hidden = false;
+    msg.className = "ingest-msg " + (result.pulled ? "ok" : "bad");
+    msg.textContent = result.pulled ? `اتسحب ${result.pulled} صف واتخزن ${result.chunks} مقطوعة.`
+                                    : (result.reason_ar || "مفيش نتيجة");
+  }
+  loadIngest();
+});
+const ingestAmount = $("ingest-amount");
+if (ingestAmount) ingestAmount.addEventListener("click", async () => {
+  const rows = Number(($("ingest-rows") || {}).value) || 200;
+  const msg = $("ingest-msg");
+  const result = await api("/api/ingest/step", {method: "POST", body: JSON.stringify({rows})});
+  if (msg) {
+    msg.hidden = false;
+    msg.className = "ingest-msg " + (result.pulled ? "ok" : "bad");
+    msg.textContent = result.pulled
+      ? `اتسحب ${result.pulled} صف واتخزن ${result.chunks} مقطوعة.`
+      : (result.reason_ar || "مفيش نتيجة");
+  }
   loadIngest();
 });
 const ingestStop = $("ingest-stop");
@@ -823,10 +850,12 @@ async function loadIngest() {
     const shown = totals.mb > 0 ? Math.max(2, percent) : 0;
     $("ingest-fill").style.width = `${shown}%`;
   }
+  const gb = (mb) => (mb / 1024).toFixed(2) + " GB";
   if ($("ingest-numbers")) {
     $("ingest-numbers").textContent =
-      `اتسحب ${totals.mb} MB من ${cap} MB · فاضل ${Math.max(0, cap - totals.mb).toFixed(1)} MB ` +
-      `· على الجهاز ${budget.free_mb} MB · ${totals.rows} صف · ${totals.chunks} مقطوعة`;
+      `اتسحب ${totals.mb} MB (${gb(totals.mb)}) من ${cap} MB (${gb(cap)}) · ` +
+      `فاضل ${Math.max(0, cap - totals.mb).toFixed(1)} MB (${gb(Math.max(0, cap - totals.mb))}) · ` +
+      `على الجهاز ${gb(budget.free_mb || 0)} · ${totals.rows} صف · ${totals.chunks} مقطوعة`;
   }
   if ($("ingest-phase")) {
     const phase = data.phase || {};
