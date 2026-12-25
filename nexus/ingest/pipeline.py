@@ -34,14 +34,28 @@ SPLITS_API = "https://datasets-server.huggingface.co/splits"
 DEFAULT_BUDGET_MB = 4096
 CHUNK_CHARS = 900
 
+# Programming first: code and programming text before general prose.
 DEFAULT_SOURCES: List[Dict] = [
-    {"key": "hf-wikitext", "name": "Hugging Face · wikitext (نصوص إنجليزية)",
-     "dataset": "Salesforce/wikitext", "config": "wikitext-2-raw-v1", "split": "train",
-     "text_field": "text", "license": "CC-BY-SA-3.0"},
-    {"key": "hf-python", "name": "Hugging Face · كود بايثون",
+    {"key": "hf-python", "name": "Hugging Face · كود بايثون", "kind": "code",
      "dataset": "codeparrot/codeparrot-clean-valid", "config": "default", "split": "train",
      "text_field": "content", "license": "permissive"},
+    {"key": "hf-wikitext", "name": "Hugging Face · wikitext (نصوص عامة)", "kind": "text",
+     "dataset": "Salesforce/wikitext", "config": "wikitext-2-raw-v1", "split": "train",
+     "text_field": "text", "license": "CC-BY-SA-3.0"},
 ]
+
+PHASE_IDLE = "متوقف"
+PHASE_FETCH = "بيروح للمصدر"
+PHASE_PULL = "بيسحب"
+PHASE_LEARN = "بيتعلم"
+PHASE_STORE = "بيخزن"
+PHASE_REVIEW = "بيراجع"
+PHASE_DONE = "بيتم الإنتهاء"
+_phase = {"phase": PHASE_IDLE, "detail": "", "at": ""}
+
+
+def _set_phase(phase: str, detail: str = "") -> None:
+    _phase.update({"phase": phase, "detail": detail, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
 
 _stop = threading.Event()
 _thread: Optional[threading.Thread] = None
@@ -76,11 +90,27 @@ def discover_splits(dataset: str) -> List[Dict]:
     return data.get("splits", [])
 
 
+MAX_ROWS_PER_REQUEST = 100          # the datasets-server refuses anything larger
+
+
 def fetch_rows(dataset: str, config_name: str, split_name: str, offset: int,
                length: int = 20) -> Dict:
-    query = urllib.parse.urlencode({"dataset": dataset, "config": config_name,
-                                    "split": split_name, "offset": offset, "length": length})
-    return json.loads(_get(f"{ROWS_API}?{query}").decode())
+    """Fetch up to `length` rows, in legal slices of at most 100 per request."""
+    collected: List[Dict] = []
+    cursor = offset
+    while len(collected) < length:
+        want = min(MAX_ROWS_PER_REQUEST, length - len(collected))
+        query = urllib.parse.urlencode({"dataset": dataset, "config": config_name,
+                                        "split": split_name, "offset": cursor, "length": want})
+        payload = json.loads(_get(f"{ROWS_API}?{query}").decode())
+        rows = payload.get("rows", [])
+        if not rows:
+            break
+        collected.extend(rows)
+        cursor += len(rows)
+        if len(rows) < want:
+            break
+    return {"rows": collected}
 
 
 def _chunks(text: str) -> List[str]:
@@ -151,7 +181,12 @@ def status(conn: sqlite3.Connection) -> Dict:
     rows = [dict(row) for row in conn.execute(
         "SELECT * FROM ingest_jobs ORDER BY source_key").fetchall()]
     state = budget_state(conn)
-    return {"jobs": rows, "budget": state, "running": any(r["status"] == "running" for r in rows),
+    totals = {"rows": sum(r["rows_done"] for r in rows),
+              "chunks": sum(r["chunks_done"] for r in rows),
+              "mb": round(sum(r["bytes_done"] for r in rows) / 1024 / 1024, 2)}
+    return {"jobs": rows, "budget": state, "phase": dict(_phase), "totals": totals,
+            "worker_alive": bool(_thread and _thread.is_alive()),
+            "running": any(r["status"] == "running" for r in rows),
             "sources": DEFAULT_SOURCES,
             "known_but_disabled": [
                 {"name": "Kaggle", "why_ar": "محتاج حساب ومفتاح، والتحميل بيتم من موقعهم مش API عام."},
@@ -184,9 +219,11 @@ def step(conn: sqlite3.Connection, source_key: Optional[str] = None,
         source = next((s for s in DEFAULT_SOURCES if s["key"] == job["source_key"]), None)
         if source is None:
             continue
+        _set_phase(PHASE_FETCH, source["name"])
         try:
             payload = fetch_rows(source["dataset"], job["config_name"], job["split_name"],
                                  job["offset_rows"], rows_per_step)
+            _set_phase(PHASE_PULL, f"{len(payload.get('rows', []))} صف من {source['name']}")
         except Exception as exc:
             conn.execute("UPDATE ingest_jobs SET status='error', last_error=?, updated_at=? "
                          "WHERE source_key=?", (str(exc)[:300], db.now(), job["source_key"]))
@@ -194,6 +231,7 @@ def step(conn: sqlite3.Connection, source_key: Optional[str] = None,
             report["sources"].append({"source": job["source_key"], "error": str(exc)[:160]})
             continue
         rows = payload.get("rows", [])
+        _set_phase(PHASE_LEARN, f"{len(rows)} صف")
         batch: List[Dict] = []
         for row in rows:
             record = row.get("row", {})
@@ -205,7 +243,9 @@ def step(conn: sqlite3.Connection, source_key: Optional[str] = None,
                               "license": source["license"],
                               "url": f"https://huggingface.co/datasets/{source['dataset']}",
                               "tier": "learned", "lang": "und", "tags": ["ingest", source["key"]]})
+        _set_phase(PHASE_STORE, f"{len(batch)} مقطوعة")
         added = store.store_bulk(batch) if batch else 0
+        _set_phase(PHASE_REVIEW, f"{added} مادة اتخزنت")
         new_offset = job["offset_rows"] + len(rows)
         conn.execute(
             """UPDATE ingest_jobs SET offset_rows=?, rows_done=rows_done+?, chunks_done=chunks_done+?,
@@ -217,19 +257,41 @@ def step(conn: sqlite3.Connection, source_key: Optional[str] = None,
                                   "chunks_added": added, "offset": new_offset})
         report["pulled"] += len(rows)
         report["chunks"] += added
+    if not report["pulled"]:
+        _set_phase(PHASE_DONE, "خلصت المصادر المتاحة")
     return report
 
 
-def run_forever(conn: sqlite3.Connection, interval_seconds: int = 60,
-                rows_per_step: int = 20) -> None:
-    """Background loop: small pulls, stop at the budget, stop on request."""
+def run_forever(conn: sqlite3.Connection, interval_seconds: int = 3,
+                rows_per_step: int = 120, max_seconds_per_cycle: int = 45) -> None:
+    """Background loop owned by the server, not by a browser tab.
+
+    Each cycle keeps pulling until it has spent its time slice or hit the disk
+    cap, so a real amount lands per run instead of a token batch.
+    """
     while not _stop.is_set():
-        step(conn, rows_per_step=rows_per_step)
+        started = time.time()
+        pulled_this_cycle = 0
+        while not _stop.is_set() and (time.time() - started) < max_seconds_per_cycle:
+            result = step(conn, rows_per_step=rows_per_step)
+            if result.get("stopped") == "budget":
+                _set_phase(PHASE_IDLE, "وصل للحد، مستني مساحة")
+                break
+            pulled_this_cycle += result.get("pulled", 0)
+            if result.get("pulled", 0) == 0:
+                break
+        if pulled_this_cycle:
+            _set_phase(PHASE_DONE, f"{pulled_this_cycle} صف في الدورة دي")
         if _stop.wait(interval_seconds):
             break
+    _set_phase(PHASE_IDLE, "اتوقف")
 
 
-def start_background(conn: sqlite3.Connection, interval_seconds: int = 60) -> Dict:
+def worker_alive() -> bool:
+    return bool(_thread and _thread.is_alive())
+
+
+def start_background(conn: sqlite3.Connection, interval_seconds: int = 3) -> Dict:
     global _thread
     started = start(conn)
     if not started.get("started"):

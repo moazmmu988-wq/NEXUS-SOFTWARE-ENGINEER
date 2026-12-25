@@ -353,3 +353,12 @@ a { color: var(--accent); }
 .train-progress .bar { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
 .train-progress .bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .6s ease; }
 button.danger { color: var(--bad); border-color: var(--bad); }
+
+
+/* ingest panel: pulled against the cap, and what it is doing right now */
+.ingest-panel { margin: 10px 0; }
+.ingest-bar { height: 12px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.ingest-bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .5s ease; }
+#ingest-numbers { margin-top: 6px; color: var(--muted); }
+.ingest-phase { margin-top: 4px; font-size: .9rem; color: var(--muted); }
+.ingest-phase.live { color: var(--accent); font-weight: 600; }

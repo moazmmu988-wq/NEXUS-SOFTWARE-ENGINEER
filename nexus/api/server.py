@@ -25,6 +25,7 @@ from pydantic import BaseModel
 from .. import __version__, config, db
 from ..agents.pipeline import ProjectPipeline
 from ..knowledge_store import KnowledgeStore
+from ..logging_setup import get_logger
 from ..lab.runner import LabRunner
 from ..learning.loop import DailyScheduler, LearningLoop
 from ..research.engine import ResearchEngine
@@ -88,6 +89,7 @@ class SourceRequest(BaseModel):
 def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = None) -> FastAPI:
     conn = conn or db.get_conn()
     cfg = cfg or config.load_config()
+    log = get_logger("api")
     app = FastAPI(title="NEXUS SOFTWARE ENGINEER", version=__version__)
     store = KnowledgeStore(conn)
     lab = LabRunner(conn, cfg)
@@ -107,6 +109,17 @@ def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = 
     def _startup() -> None:
         runtime.start()
         scheduler.start()
+        # The ingest job belongs to the server: if it was running when the app was
+        # closed, it picks up where it stopped. A browser tab never owns it.
+        try:
+            from ..ingest import pipeline as ingest_pipeline
+            ingest_pipeline.ensure_tables(conn)
+            resumable = conn.execute(
+                "SELECT COUNT(*) FROM ingest_jobs WHERE status='running'").fetchone()[0]
+            if resumable and config.get("ingest", "enabled", True):
+                ingest_pipeline.start_background(conn)
+        except Exception as exc:  # ingestion must never stop the app from booting
+            log.warning("ingest worker did not start: %s", exc)
 
     @app.on_event("shutdown")
     def _shutdown() -> None:
@@ -667,7 +680,7 @@ def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = 
     def ingest_start(payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         from ..ingest import pipeline
         source = (payload or {}).get("source")
-        return pipeline.start(conn, source)
+        return pipeline.start_background(conn, source)
 
     @app.post("/api/ingest/step")
     def ingest_step(payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:

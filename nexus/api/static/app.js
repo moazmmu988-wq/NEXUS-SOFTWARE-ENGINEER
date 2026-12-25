@@ -799,16 +799,33 @@ async function loadErrors() {
   box.innerHTML = parts.length ? parts.join("") : `<p class="muted">مفيش أخطاء مسجّلة.</p>`;
 }
 
+let ingestTimer = null;
 async function loadIngest() {
   const box = $("ingest-status");
   if (!box) return;
-  const data = await api("/api/ingest/status");
+  const data = await api("/api/ingest/status").catch(() => null);
+  if (!data) return;
+  const budget = data.budget || {};
+  const totals = data.totals || {mb: 0, rows: 0, chunks: 0};
+  const cap = budget.budget_mb || 4096;
+  const percent = Math.min(100, Math.round((totals.mb / cap) * 100));
+  if ($("ingest-fill")) $("ingest-fill").style.width = `${percent}%`;
+  if ($("ingest-numbers")) {
+    $("ingest-numbers").textContent =
+      `اتسحب ${totals.mb} MB من ${cap} MB · فاضل ${Math.max(0, cap - totals.mb).toFixed(1)} MB ` +
+      `· على الجهاز ${budget.free_mb} MB · ${totals.rows} صف · ${totals.chunks} مقطوعة`;
+  }
+  if ($("ingest-phase")) {
+    const phase = data.phase || {};
+    $("ingest-phase").textContent = `${phase.phase || "متوقف"}${phase.detail ? " · " + phase.detail : ""}`;
+    $("ingest-phase").className = "ingest-phase" + (data.worker_alive ? " live" : "");
+  }
   const jobs = (data.jobs || []).map((job) =>
     `${job.source_key}: ${job.rows_done} صف · ${job.chunks_done} مقطوعة · ${(job.bytes_done / 1024 / 1024).toFixed(1)} MB · ${job.status}`).join("<br>");
-  const budget = data.budget || {};
-  box.innerHTML = `الحد: ${budget.budget_mb} MB · المخزن ${budget.store_mb} MB · المتاح ${budget.free_mb} MB` +
-    (budget.can_start ? "" : ` · <strong>مفيش مساحة كفاية، الناقص ${budget.shortfall_mb} MB</strong>`) +
-    (jobs ? `<br>${jobs}` : "<br>لسه مبدأش.");
+  box.innerHTML = (budget.can_start ? "" : `<strong>مفيش مساحة كفاية، الناقص ${budget.shortfall_mb} MB</strong><br>`) +
+    (jobs || "لسه مبدأش.") + (data.worker_alive ? "<br>العامل شغال في السيرفر — مش في الصفحة." : "");
+  clearTimeout(ingestTimer);
+  if (data.worker_alive) ingestTimer = setTimeout(loadIngest, 2000);
 }
 
 async function loadDisk() {
