@@ -370,3 +370,10 @@ button.danger { color: var(--bad); border-color: var(--bad); }
 .process-numbers { display: flex; gap: 18px; flex-wrap: wrap; font-size: .95rem; }
 .process-numbers strong { font-size: 1.15rem; color: var(--accent); }
 #process-activity { margin-top: 8px; }
+
+
+/* status page: readable rows, raw JSON folded away */
+.status-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.raw-details { margin-top: 16px; }
+.raw-details summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+.raw-details pre { max-height: 320px; overflow: auto; font-size: .75rem; }

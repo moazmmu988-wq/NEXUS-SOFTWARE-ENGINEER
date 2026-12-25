@@ -8,6 +8,8 @@ const I18N = {
     activity_failed: "فشل",
     model_none: "لا يوجد نموذج مدرَّب بعد — اضغط هنا لتدريب واحد",
     open_failed: "تعذر فتح المحادثة",
+    nav_chat: "المحادثة",
+    nav_status: "الحالة",
     nav_research: "اللي اتعلمه من البحث",
     nav_stats: "الإحصاءات",
     nav_dictionaries: "القواميس",
@@ -52,6 +54,8 @@ const I18N = {
     activity_failed: "failed",
     model_none: "No trained model yet — click to train one",
     open_failed: "Could not open the conversation",
+    nav_chat: "Chat",
+    nav_status: "Status",
     nav_research: "Learned from research",
     nav_stats: "Stats",
     nav_dictionaries: "Dictionaries",
@@ -1249,8 +1253,41 @@ let processTimer = null;
 async function loadStatus() {
   const status = await api("/api/status");
   const runtime = await api("/api/runtime");
-  $("status-json").textContent = JSON.stringify({status, runtime}, null, 2);
+  renderStatusCards(status, runtime);
+  const raw = $("status-json");
+  if (raw) raw.textContent = JSON.stringify({status, runtime}, null, 2);
   await loadProcess();
+}
+
+function renderStatusCards(status, runtime) {
+  const box = $("status-cards");
+  if (!box) return;
+  const tiers = (status.knowledge && status.knowledge.tiers) || {};
+  const nucleus = status.nucleus || null;
+  const boot = (runtime && runtime.startup) || {};
+  const rows = [
+    ["النسخة", status.version || "-"],
+    ["عناصر المعرفة", status.knowledge ? status.knowledge.total : 0],
+    ["المخزّن", tiers.stored || 0],
+    ["المفهوم", tiers.understood || 0],
+    ["المقروء", tiers.learned || 0],
+    ["نموذج مدرَّب", nucleus ? nucleus.name : "لا يوجد بعد"],
+    ["آخر خسارة تحقق", nucleus && nucleus.val_loss != null ? nucleus.val_loss : "-"],
+    ["المصادر المسجّلة", status.sources || 0],
+    ["وضع المختبر", status.lab ? (String(status.lab.mode).startsWith("proot")
+      ? "proot · " + String(status.lab.mode).split(":")[1] : "تنفيذ محلي (مش proot)") : "-"],
+    ["proot مثبت", status.lab ? (status.lab.proot_installed ? "نعم" : "لا") : "-"],
+    ["بدء التشغيل", boot.duration_ms != null ? boot.duration_ms + " مللي ثانية" : "-"],
+    ["فحص القاعدة", boot.quick_check || "-"],
+  ];
+  box.innerHTML = rows.map(([label, value]) =>
+    `<div class="stat"><span class="stat-value">${escapeHtml(String(value))}</span>
+       <span class="stat-label">${escapeHtml(label)}</span></div>`).join("");
+  const warnings = (boot.warnings || []).concat(status.warnings || []);
+  if (warnings.length) {
+    box.innerHTML += `<div class="card"><h4>تنبيهات</h4><div class="body">${
+      warnings.map(escapeHtml).join("<br>")}</div></div>`;
+  }
 }
 
 async function loadProcess() {
