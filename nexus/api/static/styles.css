@@ -71,8 +71,13 @@ nav.side-section a.active { background: var(--accent-soft); color: var(--accent)
 }
 .conv-item:hover { background: var(--surface); }
 .conv-item.active { background: var(--surface-2); }
-.conv-item .del { opacity: 0; color: var(--muted); font-size: .8rem; }
-.conv-item:hover .del { opacity: 1; }
+.conv-item .del {
+  opacity: 0; color: var(--muted); font-size: .8rem; background: transparent;
+  border: 0; padding: 2px 6px; border-radius: 6px; cursor: pointer; line-height: 1;
+}
+.conv-item:hover .del, .conv-item .del:focus-visible { opacity: 1; }
+.conv-item .del:hover { background: var(--surface-2); color: var(--text); }
+@media (hover: none) { .conv-item .del { opacity: .55; } }
 .conv-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-foot {
   margin-top: auto; display: flex; flex-direction: column; gap: 8px; align-items: stretch;
@@ -203,6 +208,10 @@ code { font-family: var(--mono); font-size: .85em; }
 a { color: var(--accent); }
 
 /* mobile */
+.sidebar-scrim {
+  position: fixed; inset: 0; background: rgba(20, 18, 16, .38); z-index: 15;
+}
+@media (min-width: 821px) { .sidebar-scrim { display: none !important; } }
 @media (max-width: 820px) {
   #sidebar {
     position: fixed; inset-inline-start: 0; top: 0; bottom: 0; z-index: 20;

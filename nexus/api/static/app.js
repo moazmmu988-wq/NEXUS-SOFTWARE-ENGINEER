@@ -7,6 +7,7 @@ const I18N = {
     activity_done: "تم",
     activity_failed: "فشل",
     model_none: "لا يوجد نموذج مدرَّب بعد — اضغط هنا لتدريب واحد",
+    open_failed: "تعذر فتح المحادثة",
     model_ready: "النموذج الحالي", conversations: "المحادثات", workspace: "مساحة العمل",
     nav_memory: "الذاكرة", nav_sources: "المصادر", nav_learning: "التعلّم",
     nav_training: "التدريب", nav_models: "النماذج", nav_projects: "المشاريع",
@@ -36,6 +37,7 @@ const I18N = {
     activity_done: "done",
     activity_failed: "failed",
     model_none: "No trained model yet — click to train one",
+    open_failed: "Could not open the conversation",
     model_ready: "Current model", conversations: "Conversations", workspace: "Workspace",
     nav_memory: "Memory", nav_sources: "Sources", nav_learning: "Learning",
     nav_training: "Training", nav_models: "Models", nav_projects: "Projects",
@@ -288,13 +290,25 @@ async function loadConversations() {
   const list = $("conversation-list");
   list.innerHTML = "";
   for (const conversation of state.conversations) {
-    const row = document.createElement("button");
+    const row = document.createElement("div");
     row.className = "conv-item" + (conversation.id === state.currentId ? " active" : "");
+    row.setAttribute("role", "button");
+    row.setAttribute("tabindex", "0");
+    row.dataset.conversation = String(conversation.id);
     row.innerHTML = `<span class="conv-title">${escapeHtml(conversation.title)}</span>
-                     <span class="del" title="${t("delete")}">✕</span>`;
+                     <button type="button" class="del" title="${t("delete")}"
+                             aria-label="${t("delete")}">✕</button>`;
+    const open = () => { openConversation(conversation.id).catch((error) => showOpenError(error)); };
     row.addEventListener("click", (event) => {
-      if (event.target.classList.contains("del")) { removeConversation(conversation.id); return; }
-      openConversation(conversation.id);
+      if (event.target.closest(".del")) {
+        event.stopPropagation();
+        removeConversation(conversation.id).catch((error) => showOpenError(error));
+        return;
+      }
+      open();
+    });
+    row.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); }
     });
     list.appendChild(row);
   }
@@ -316,8 +330,24 @@ async function openConversation(id) {
   const data = await api(`/api/conversations/${id}`);
   state.currentId = id;
   state.messages = data.messages || [];
+  closeSidebar();
   renderMessages();
   loadConversations();
+}
+
+// On a phone the sidebar is a drawer; leaving it open after a tap hides the chat
+// he just asked for, which reads as "the tap did nothing".
+function closeSidebar() {
+  const sidebar = $("sidebar");
+  if (sidebar) sidebar.classList.remove("open");
+  const scrim = $("sidebar-scrim");
+  if (scrim) scrim.hidden = true;
+}
+
+function showOpenError(error) {
+  state.messages = [{role: "assistant",
+    content: `${t("open_failed")}: ${error && error.message ? error.message : error}`}];
+  renderMessages();
 }
 
 async function removeConversation(id) {
@@ -501,7 +531,14 @@ $("input").addEventListener("input", (event) => {
   event.target.style.height = Math.min(event.target.scrollHeight, window.innerHeight * 0.4) + "px";
 });
 $("new-chat").addEventListener("click", newConversation);
-$("sidebar-toggle").addEventListener("click", () => $("sidebar").classList.toggle("open"));
+$("sidebar-toggle").addEventListener("click", () => {
+  const sidebar = $("sidebar");
+  sidebar.classList.toggle("open");
+  const scrim = $("sidebar-scrim");
+  if (scrim) scrim.hidden = !sidebar.classList.contains("open");
+});
+const scrimEl = $("sidebar-scrim");
+if (scrimEl) scrimEl.addEventListener("click", closeSidebar);
 
 // ---------------------------------------------------------------- typewriter
 // The server returns the complete answer; the reveal is presentation only.
