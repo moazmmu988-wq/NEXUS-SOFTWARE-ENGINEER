@@ -75,8 +75,15 @@ def lint(run_examples: bool = True, limit_examples: int = 40) -> Dict:
             else:
                 seen_terms[term_key] = entry_id
         example = str(entry.get("example", ""))
-        if example and run_examples and examples_checked < limit_examples and \
-                re.search(r"\b(print|import|def|for|if)\b", example):
+        # `languages` in the entries is the content language (ar/en), not the
+        # programming language, so the only reliable test is: does it compile?
+        is_python = True
+        if example and is_python:
+            try:
+                compile(example, "<example>", "exec")     # not Python at all: skip, do not fail
+            except SyntaxError:
+                is_python = False
+        if example and is_python and run_examples and examples_checked < limit_examples:
             examples_checked += 1
             ok, output = _run_python(example)
             if not ok:

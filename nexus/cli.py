@@ -252,6 +252,26 @@ def cmd_project(args) -> int:
     return 0
 
 
+def cmd_probe(args) -> int:
+    """Probe every research backend from this device's own network."""
+    from .research.providers import probe_all
+
+    conn = db.init()
+    results = probe_all(conn)
+    for item in results:
+        if item.get("provider") == "web":
+            print("بحث عام في الويب:")
+            for backend in item.get("backends", []):
+                state = "بيشتغل" if backend.get("ok") else "مش شغال"
+                extra = backend.get("sample") or backend.get("error", "")
+                print(f"  - {backend['backend']}: {state} {extra[:60]}")
+            continue
+        state = "بيشتغل" if item.get("ok") else "مش شغال"
+        extra = item.get("sample_url") or item.get("error", "")
+        print(f"{item['provider']}: {state} {str(extra)[:70]}")
+    return 0
+
+
 def cmd_process(args) -> int:
     from .health import activity_now
 
@@ -467,6 +487,8 @@ def build_parser() -> argparse.ArgumentParser:
     lab.set_defaults(func=cmd_lab)
 
     sub.add_parser("process", help="what is running right now, with CPU and memory").set_defaults(func=cmd_process)
+
+    sub.add_parser("probe", help="test every research backend from this device's network").set_defaults(func=cmd_probe)
 
     ingest = sub.add_parser("ingest", help="progressive ingestion from Hugging Face")
     ingest.add_argument("--status", action="store_true")
