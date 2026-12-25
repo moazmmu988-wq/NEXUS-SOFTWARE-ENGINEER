@@ -209,3 +209,40 @@ a { color: var(--accent); }
 }
 .trace { font-size: .74rem; color: var(--muted); margin-top: 2px; }
 .trace .tier { color: var(--accent); }
+
+
+/* live activity strip: real state from the registry, never a decorative spinner */
+.activity-strip[hidden] { display: none !important; }
+.activity-strip {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 0 6px; padding: 6px 10px;
+  font-size: 12.5px; color: var(--muted, #8b93a1);
+  background: rgba(120, 140, 255, 0.08);
+  border: 1px solid rgba(120, 140, 255, 0.18);
+  border-radius: 8px;
+}
+.activity-strip .dot {
+  width: 7px; height: 7px; border-radius: 50%; background: #6d8cff;
+  animation: nexus-pulse 1.2s ease-in-out infinite;
+}
+.activity-strip.error { background: rgba(255, 99, 99, 0.1); border-color: rgba(255, 99, 99, 0.35); color: #ff9a9a; }
+.activity-strip.error .dot { background: #ff6b6b; animation: none; }
+.activity-strip.done { background: rgba(90, 200, 140, 0.1); border-color: rgba(90, 200, 140, 0.3); color: #7fd6a5; }
+.activity-strip.done .dot { background: #4fbf85; animation: none; }
+@keyframes nexus-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+
+/* run result card */
+.run-card {
+  border: 1px solid var(--border, #2a2f3a); border-radius: 10px;
+  padding: 10px 12px; margin: 10px 0; background: rgba(255, 255, 255, 0.02);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
+}
+.run-card summary { cursor: pointer; display: flex; gap: 10px; align-items: center; }
+.run-card .badge { padding: 1px 7px; border-radius: 6px; font-size: 11.5px; }
+.run-card .badge.ok { background: rgba(79, 191, 133, 0.18); color: #7fd6a5; }
+.run-card .badge.fail { background: rgba(255, 107, 107, 0.18); color: #ff9a9a; }
+.run-card pre { margin: 8px 0 0; white-space: pre-wrap; word-break: break-word;
+  direction: ltr; text-align: left; unicode-bidi: plaintext; }
+.run-card .label { direction: rtl; }
+.run-card .label { color: var(--muted, #8b93a1); }
+.run-card iframe { width: 100%; height: 320px; border: 1px solid var(--border, #2a2f3a); border-radius: 8px; margin-top: 8px; background: #fff; }

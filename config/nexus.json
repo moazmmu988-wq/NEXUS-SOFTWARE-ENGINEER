@@ -109,7 +109,16 @@
       "pytest",
       "node",
       "npm",
-      "sqlite3"
+      "sqlite3",
+      "gcc",
+      "g++",
+      "javac",
+      "java",
+      "go",
+      "ruby",
+      "php",
+      "bash",
+      "which"
     ]
   },
   "ui": {

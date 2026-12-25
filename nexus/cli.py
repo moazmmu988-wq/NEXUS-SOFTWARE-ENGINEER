@@ -252,6 +252,40 @@ def cmd_project(args) -> int:
     return 0
 
 
+def cmd_runtimes(args) -> int:
+    from .lab.runtimes import UNSUPPORTED, detect, install, install_plan
+    from .lab.runner import LabRunner
+
+    conn = db.init()
+    lab = LabRunner(conn)
+    if args.install:
+        plan = install(lab, args.install, confirm=args.yes)
+        _print_json(plan)
+        return 0 if plan.get("ok") else 1
+    _print_json({"runtimes": detect(lab), "unsupported": UNSUPPORTED,
+                 "lab_mode": lab.mode(), "proot": lab.proot_available()})
+    return 0
+
+
+def cmd_run(args) -> int:
+    from .lab.runner import LabRunner
+    from .lab.runtimes import run_file
+
+    conn = db.init()
+    lab = LabRunner(conn)
+    result = run_file(lab, Path(args.file), keep_server=args.serve)
+    keep = result.pop("server", None)
+    _print_json(result)
+    if keep is not None and args.serve:
+        print("الخادم يعمل. أوقفه بـ Ctrl-C.")
+        try:
+            while True:
+                keep.handle_request()
+        except KeyboardInterrupt:
+            keep.server_close()
+    return 0 if result.get("ok") else 1
+
+
 def cmd_lab(args) -> int:
     from .lab.runner import LabRunner
 
@@ -386,6 +420,16 @@ def build_parser() -> argparse.ArgumentParser:
     project.add_argument("--platforms", default=None)
     project.add_argument("--users", default=None)
     project.set_defaults(func=cmd_project)
+
+    runtimes = sub.add_parser("runtimes", help="list every language runtime, installed or not")
+    runtimes.add_argument("--install", metavar="KEY", help="show the package and its size for a runtime")
+    runtimes.add_argument("--yes", action="store_true", help="actually install after you have seen the size")
+    runtimes.set_defaults(func=cmd_runtimes)
+
+    run = sub.add_parser("run", help="run a file with the runtime its extension points to")
+    run.add_argument("file")
+    run.add_argument("--serve", action="store_true", help="keep an HTML/CSS server running")
+    run.set_defaults(func=cmd_run)
 
     lab = sub.add_parser("lab", help="run an allowlisted command in the sandbox")
     lab.add_argument("command", nargs="+")

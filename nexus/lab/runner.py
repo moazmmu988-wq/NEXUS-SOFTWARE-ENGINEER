@@ -98,7 +98,9 @@ class LabRunner:
         }
 
     # -- validation -------------------------------------------------------
-    def validate(self, command: str | Sequence[str]) -> tuple[bool, str, List[str]]:
+    def validate(self, command: str | Sequence[str], allow_path: Optional[str | Path] = None,
+                 cwd: Optional[str | Path] = None) -> tuple[bool, str, List[str]]:
+        """allow_path permits exactly one executable the lab produced itself."""
         if isinstance(command, str):
             if any(meta in command for meta in SHELL_META):
                 return False, "shell operators are not allowed in lab commands", []
@@ -111,9 +113,20 @@ class LabRunner:
         if not argv:
             return False, "empty command", []
         program = Path(argv[0]).name.lower()
-        if program not in self.allowlist:
-            return False, f"'{program}' is not in the lab allowlist", argv
-        return True, "", argv
+        if program in self.allowlist:
+            return True, "", argv
+        if allow_path:
+            candidate = Path(argv[0])
+            if not candidate.is_absolute():
+                candidate = Path(cwd or self.projects_dir) / candidate
+            try:
+                target = Path(allow_path).resolve()
+                if candidate.resolve() == target and target.is_file() and os.access(target, os.X_OK) \
+                        and config.data_dir().resolve() in target.parents:
+                    return True, "", argv
+            except OSError:
+                pass
+        return False, f"'{program}' is not in the lab allowlist", argv
 
     # -- execution --------------------------------------------------------
     def _limits(self):
@@ -128,14 +141,14 @@ class LabRunner:
         return apply
 
     def run(self, command: str | Sequence[str], *, cwd: Optional[str | Path] = None,
-            timeout: Optional[int] = None) -> LabResult:
+            timeout: Optional[int] = None, allow_path: Optional[str | Path] = None) -> LabResult:
         display = command if isinstance(command, str) else " ".join(shlex.quote(a) for a in command)
         started_at = time.strftime("%Y-%m-%dT%H:%M:%S%z")
         t0 = time.time()
         if not self.enabled:
             return self._record(LabResult(display, -1, allowed=False, reason="lab disabled in config"),
                                 started_at, t0)
-        ok, reason, argv = self.validate(command)
+        ok, reason, argv = self.validate(command, allow_path=allow_path, cwd=cwd)
         if not ok:
             return self._record(LabResult(display, -1, allowed=False, reason=reason), started_at, t0)
 

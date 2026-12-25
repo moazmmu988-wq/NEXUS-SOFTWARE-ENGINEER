@@ -447,6 +447,24 @@ def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = 
         rows = conn.execute("SELECT * FROM projects ORDER BY id DESC LIMIT 20").fetchall()
         return {"projects": [dict(row) for row in rows]}
 
+    @app.get("/api/activity")
+    def activity_now(lang: str = "ar") -> Dict[str, Any]:
+        from ..activity import snapshot
+        return snapshot(lang=lang)
+
+    @app.get("/api/runtimes")
+    def list_runtimes() -> Dict[str, Any]:
+        from ..lab.runner import LabRunner
+        from ..lab.runtimes import UNSUPPORTED, detect
+        return {"runtimes": detect(LabRunner(conn)), "unsupported": UNSUPPORTED}
+
+    @app.post("/api/run")
+    def run_code(payload: Dict[str, Any]) -> Dict[str, Any]:
+        from ..lab.runner import LabRunner
+        from ..lab.runtimes import run_file
+        path = Path(str(payload.get("file", ""))).expanduser()
+        return run_file(LabRunner(conn), path)
+
     @app.get("/api/health")
     def health_report() -> Dict[str, Any]:
         from ..health import report as health_report_fn

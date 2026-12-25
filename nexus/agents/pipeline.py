@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .. import config, db
+from ..activity import track
 from ..lab.runner import LabRunner
 from ..targets import resolve
 from ..testing import INTAKE_QUESTIONS, apply_defaults, intake_missing, requested_targets, run_suite
@@ -102,8 +103,9 @@ class ProjectPipeline:
                            lab=self.lab, teacher=self.teacher, model=model, tokenizer=tokenizer)
 
         # 1. plan
-        pm_result = ProjectManager().run(
-            {"name": project["name"], "request": project["request"]}, ctx)
+        with track("planning", project["name"]):
+            pm_result = ProjectManager().run(
+                {"name": project["name"], "request": project["request"]}, ctx)
         db.set_project_status(self.conn, project_id, "building")
         existing_tasks = db.list_tasks(self.conn, project_id)
         if not existing_tasks:
@@ -134,8 +136,11 @@ class ProjectPipeline:
             if task["role"] == "debugger":
                 payload["output"] = test_output
             started = time.time()
+            stage = {"developer": "writing", "tester": "testing", "reviewer": "reviewing",
+                     "debugger": "testing", "architect": "planning"}.get(task["role"], "writing")
             try:
-                result: AgentResult = agent_cls().run(payload, ctx)
+                with track(stage, task["title"]):
+                    result: AgentResult = agent_cls().run(payload, ctx)
             except Exception as exc:  # a crashing agent must not kill the pipeline
                 log.error("agent %s failed: %s", task["role"], exc)
                 result = AgentResult(ok=False, summary=f"agent error: {exc}")
@@ -157,7 +162,8 @@ class ProjectPipeline:
                 tasks = db.list_tasks(self.conn, project_id)
 
         # per-target testing: linux really runs, the others are honest profile checks
-        test_report = run_suite(root, resolve(requested_targets(intake)), self.lab, intake=intake)
+        with track("testing", "per-target suite"):
+            test_report = run_suite(root, resolve(requested_targets(intake)), self.lab, intake=intake)
         (root / "docs" / "test-report.json").write_text(
             json.dumps(test_report, ensure_ascii=False, indent=2), encoding="utf-8")
         tests_failed = any(item["status"] == "fail" for item in test_report["targets"])

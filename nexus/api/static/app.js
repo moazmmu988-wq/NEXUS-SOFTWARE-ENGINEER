@@ -3,7 +3,9 @@
 
 const I18N = {
   ar: {
-    new_chat: "محادثة جديدة", conversations: "المحادثات", workspace: "مساحة العمل",
+    new_chat: "محادثة جديدة",
+    activity_done: "تم",
+    activity_failed: "فشل", conversations: "المحادثات", workspace: "مساحة العمل",
     nav_memory: "الذاكرة", nav_sources: "المصادر", nav_learning: "التعلّم",
     nav_training: "التدريب", nav_models: "النماذج", nav_projects: "المشاريع",
     nav_lab: "المختبر", nav_settings: "الإعدادات", status: "الحالة",
@@ -28,7 +30,9 @@ const I18N = {
       "اشرح git branch", "ماذا تعرف؟", "ماذا تعلمت ومن أي مصدر؟"],
   },
   en: {
-    new_chat: "New chat", conversations: "Conversations", workspace: "Workspace",
+    new_chat: "New chat",
+    activity_done: "done",
+    activity_failed: "failed", conversations: "Conversations", workspace: "Workspace",
     nav_memory: "Memory", nav_sources: "Sources", nav_learning: "Learning",
     nav_training: "Training", nav_models: "Models", nav_projects: "Projects",
     nav_lab: "Lab", nav_settings: "Settings", status: "Status",
@@ -206,6 +210,10 @@ function renderMessages() {
     bubble.className = "bubble";
     bubble.innerHTML = renderMarkdown(message.content || "");
     turn.append(who, bubble);
+    if (message.run) {
+      bubble.innerHTML = runCard(message.run);
+      turn.append(bubble);
+    }
     if (state.ui.show_sources && message.sources && message.sources.length) {
       const sources = document.createElement("div");
       sources.className = "sources";
@@ -297,6 +305,85 @@ async function removeConversation(id) {
   loadConversations();
 }
 
+function runCard(result) {
+  const ok = !!result.ok;
+  const kind = ok ? "ok" : "fail";
+  const code = result.exit_code === undefined ? "" : ` · exit ${result.exit_code}`;
+  const duration = result.duration_ms === undefined ? "" : ` · ${(result.duration_ms / 1000).toFixed(2)}s`;
+  const stdout = (result.stdout || "").trim();
+  const stderr = (result.stderr || "").trim();
+  const preview = result.url
+    ? `<div class="label">${escapeHtml(result.note_ar || "")}</div>
+       <div class="label">${escapeHtml(result.url)}</div>
+       <iframe src="${escapeHtml(result.url)}" sandbox="allow-scripts" title="preview"></iframe>`
+    : "";
+  return `<details class="run-card"${ok ? "" : " open"}>
+    <summary><span class="badge ${kind}">${ok ? "نجح" : "فشل"}</span>
+      <span>${escapeHtml(result.language || result.runtime || "")}${escapeHtml(code)}${escapeHtml(duration)}</span></summary>
+    ${result.command_used ? `<div><span class="label">command:</span> ${escapeHtml(result.command_used)}</div>` : ""}
+    ${result.reason_ar ? `<div class="label">${escapeHtml(result.reason_ar)}</div>` : ""}
+    ${stdout ? `<pre><span class="label">stdout</span>\n${escapeHtml(stdout)}</pre>` : ""}
+    ${stderr ? `<pre><span class="label">stderr</span>\n${escapeHtml(stderr)}</pre>` : ""}
+    ${preview}
+  </details>`;
+}
+
+async function runRequestedFile(text) {
+  const match = text.match(/^(?:\/run|شغّل|شغل)\s+(.+)$/i);
+  if (!match) return false;
+  const path = match[1].trim();
+  const result = await api("/api/run", {method: "POST", body: JSON.stringify({file: path})});
+  state.messages.push({role: "assistant", content: "", run: result});
+  showActivityResult(result);
+  renderMessages();
+  return true;
+}
+
+let activityTimer = null;
+async function pollActivity() {
+  const strip = $("activity-strip");
+  if (!strip) return;
+  let snapshot = null;
+  try {
+    snapshot = await api(`/api/activity?lang=${state.lang}`);
+  } catch (error) {
+    strip.hidden = false;
+    strip.className = "activity-strip error";
+    $("activity-text").textContent = `${t("activity_failed")}: ${error.message || error}`;
+    return;
+  }
+  if (snapshot && snapshot.busy) {
+    strip.hidden = false;
+    strip.className = "activity-strip";
+    $("activity-text").textContent = snapshot.activities
+      .map((item) => `${item.label}${item.detail ? ` · ${item.detail}` : ""} · ${item.seconds}s`).join("   |   ");
+    state.wasBusy = true;
+    return;
+  }
+  if (state.wasBusy) {
+    state.wasBusy = false;
+    strip.hidden = false;
+    strip.className = "activity-strip done";
+    $("activity-text").textContent = t("activity_done");
+    setTimeout(() => { if (!state.wasBusy) strip.hidden = true; }, 4000);
+    return;
+  }
+  if (!strip.classList.contains("error")) strip.hidden = true;
+}
+
+function showActivityResult(result) {
+  const strip = $("activity-strip");
+  if (!strip || !result) return;
+  strip.hidden = false;
+  if (result.ok) {
+    strip.className = "activity-strip done";
+    $("activity-text").textContent = `${t("activity_done")} · ${result.language || ""}`;
+  } else {
+    strip.className = "activity-strip error";
+    $("activity-text").textContent = result.reason_ar || result.stderr || t("activity_failed");
+  }
+}
+
 async function sendMessage() {
   const input = $("input");
   const text = input.value.trim();
@@ -305,6 +392,7 @@ async function sendMessage() {
   input.style.height = "auto";
   state.messages = state.messages || [];
   state.messages.push({role: "user", content: text});
+  if (await runRequestedFile(text)) return;
   const placeholder = {role: "assistant", content: t("thinking")};
   state.messages.push(placeholder);
   renderMessages();
@@ -708,5 +796,7 @@ async function boot() {
   state.messages = state.messages || [];
   renderMessages();
   route();
+  pollActivity();
+  activityTimer = setInterval(pollActivity, 2000);
 }
 boot();
