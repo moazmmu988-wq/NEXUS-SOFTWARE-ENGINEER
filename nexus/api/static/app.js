@@ -855,7 +855,9 @@ async function loadIngest() {
     $("ingest-numbers").textContent =
       `اتسحب ${totals.mb} MB (${gb(totals.mb)}) من ${cap} MB (${gb(cap)}) · ` +
       `فاضل ${Math.max(0, cap - totals.mb).toFixed(1)} MB (${gb(Math.max(0, cap - totals.mb))}) · ` +
-      `على الجهاز ${gb(budget.free_mb || 0)} · ${totals.rows} صف · ${totals.chunks} مقطوعة`;
+      `على الجهاز ${gb(budget.free_mb || 0)}` +
+      (budget.df_free_mb != null ? ` (df: ${gb(budget.df_free_mb)})` : "") +
+      ` · ${totals.rows} صف · ${totals.chunks} مقطوعة`;
   }
   if ($("ingest-phase")) {
     const phase = data.phase || {};
@@ -864,7 +866,8 @@ async function loadIngest() {
   }
   const jobs = (data.jobs || []).map((job) =>
     `${job.source_key}: ${job.rows_done} صف · ${job.chunks_done} مقطوعة · ${(job.bytes_done / 1024 / 1024).toFixed(1)} MB · ${job.status}`).join("<br>");
-  box.innerHTML = (budget.can_start ? "" : `<strong>مفيش مساحة كفاية، الناقص ${budget.shortfall_mb} MB</strong><br>`) +
+  box.innerHTML = (budget.within_budget ? "" :
+      `<strong>وصل للحد ${gb(cap)} — وقف لحد ما تفضى مساحة.</strong><br>`) +
     (jobs || "لسه مبدأش.") + (data.worker_alive ? "<br>العامل شغال في السيرفر — مش في الصفحة." : "");
   clearTimeout(ingestTimer);
   if (data.worker_alive) ingestTimer = setTimeout(loadIngest, 2000);
@@ -1359,9 +1362,16 @@ async function boot() {
     applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
   });
   const status = await api("/api/status").catch(() => null);
+  if (!status) {
+    // never leave an empty pill in the header
+    if ($("runtime-badge")) $("runtime-badge").textContent = "غير متصل";
+    if ($("build-badge")) $("build-badge").textContent = "";
+  }
   if (status) {
     const tiers = status.knowledge.tiers || {};
     $("runtime-badge").textContent = `stored ${tiers.stored || 0} · learned ${tiers.learned || 0}`;
+    const buildBadge = $("build-badge");
+    if (buildBadge) buildBadge.textContent = `بناء ${status.build || "dev"}`;
     const badge = $("model-state");
     if (badge) {
       badge.textContent = status.nucleus
@@ -1406,7 +1416,15 @@ function playIntro() {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(() => { /* offline shell unavailable */ });
+    navigator.serviceWorker.register("/sw.js").then((registration) => {
+      registration.update().catch(() => {});
+    }).catch(() => { /* offline shell unavailable */ });
+  });
+  // A new build taking over reloads once, so he is never looking at an old shell.
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (sessionStorage.getItem("nexus-reloaded")) return;
+    sessionStorage.setItem("nexus-reloaded", "1");
+    location.reload();
   });
 }
 boot();

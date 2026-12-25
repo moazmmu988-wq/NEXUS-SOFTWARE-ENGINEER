@@ -22,7 +22,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, Respons
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .. import __version__, config, db
+from .. import __version__, config, db, version_commit
 from ..agents.pipeline import ProjectPipeline
 from ..knowledge_store import KnowledgeStore
 from ..logging_setup import get_logger
@@ -133,6 +133,7 @@ def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = 
             "SELECT * FROM learning_cycles ORDER BY id DESC LIMIT 1").fetchone()
         return {
             "version": __version__,
+            "build": version_commit(),
             "name": cfg["app"]["name"],
             "knowledge": db.knowledge_stats(conn),
             "sources": len(db.list_sources(conn)),
@@ -787,6 +788,15 @@ def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = 
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
+    @app.middleware("http")
+    async def _no_cache_shell(request, call_next):
+        response = await call_next(request)
+        path = request.url.path
+        if path in ("/", "/index.html") or path.startswith("/static/") or path == "/sw.js":
+            # A cached shell would hide every new build from him.
+            response.headers["Cache-Control"] = "no-cache, must-revalidate"
+        return response
+
     @app.get("/manifest.webmanifest")
     def manifest():
         path = Path(__file__).parent / "static" / "manifest.webmanifest"
@@ -795,8 +805,11 @@ def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = 
     @app.get("/sw.js")
     def service_worker():
         path = Path(__file__).parent / "static" / "sw.js"
-        return FileResponse(path, media_type="application/javascript",
-                            headers={"Service-Worker-Allowed": "/"})
+        template = path.read_text(encoding="utf-8")
+        body = template.replace("__VERSION__", version_commit())
+        return Response(content=body, media_type="application/javascript",
+                        headers={"Service-Worker-Allowed": "/",
+                                 "Cache-Control": "no-cache, must-revalidate"})
 
     @app.get("/", response_class=HTMLResponse)
     def index() -> Any:

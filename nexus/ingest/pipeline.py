@@ -141,7 +141,18 @@ def budget_state(conn: sqlite3.Connection) -> Dict:
     knowledge_bytes = db.db_paths()["knowledge"].stat().st_size if db.db_paths()["knowledge"].exists() else 0
     used_mb = round(knowledge_bytes / 1024 / 1024, 2)
     free_mb = round(usage["free"] / 1024 / 1024, 1)
+    df_free_mb = None
+    try:
+        import subprocess
+        parent = config.data_dir()
+        result = subprocess.run(["df", "-k", str(parent)], capture_output=True, text=True, timeout=5)
+        lines = result.stdout.strip().splitlines()
+        if len(lines) > 1:
+            df_free_mb = round(int(lines[1].split()[3]) / 1024, 1)
+    except Exception:
+        df_free_mb = None
     return {"budget_mb": budget_mb, "store_mb": used_mb, "free_mb": free_mb,
+            "df_free_mb": df_free_mb,
             "free_gb": round(free_mb / 1024, 2), "budget_gb": round(budget_mb / 1024, 2),
             "measured_path": usage.get("measured_path", ""),
             "within_budget": used_mb < budget_mb,
@@ -150,15 +161,14 @@ def budget_state(conn: sqlite3.Connection) -> Dict:
 
 
 def start(conn: sqlite3.Connection, source_key: Optional[str] = None) -> Dict:
-    """Check the budget first, then mark the job runnable. Refuses when space is short."""
+    """Start pulling. No free-space prediction gates this any more.
+
+    A wrong prediction used to block imports that would have fit, so the work
+    starts and the truth comes from the filesystem: a real ENOSPC stops it, and
+    the 4 GB cap stops it. See `step()`.
+    """
     ensure_tables(conn)
     state = budget_state(conn)
-    if not state["can_start"]:
-        return {"started": False,
-                "reason_ar": (f"مفيش مساحة كفاية: المطلوب {state['budget_mb']} ميجا، "
-                              f"المتاح {state['free_mb']} ميجا، الناقص {state['shortfall_mb']} ميجا. "
-                              "مش هبدأ وأملأ تليفونك."),
-                "budget": state}
     sources = [s for s in DEFAULT_SOURCES if source_key is None or s["key"] == source_key]
     for source in sources:
         conn.execute(
@@ -208,7 +218,7 @@ def step(conn: sqlite3.Connection, source_key: Optional[str] = None,
                      (db.now(),))
         conn.commit()
         return {"pulled": 0, "stopped": "budget",
-                "reason_ar": f"وصلت للحد {state['budget_mb']} ميجا. وقفت."}
+                "reason_ar": f"وصلت للحد {state['budget_mb']} ميجا. وقفت لحد ما تفضى مساحة."}
 
     existing = conn.execute("SELECT COUNT(*) FROM ingest_jobs").fetchone()[0]
     if not existing:
@@ -253,7 +263,21 @@ def step(conn: sqlite3.Connection, source_key: Optional[str] = None,
                               "url": f"https://huggingface.co/datasets/{source['dataset']}",
                               "tier": "learned", "lang": "und", "tags": ["ingest", source["key"]]})
         _set_phase(PHASE_STORE, f"{len(batch)} مقطوعة")
-        added = store.store_bulk(batch) if batch else 0
+        try:
+            added = store.store_bulk(batch) if batch else 0
+        except (sqlite3.OperationalError, OSError) as exc:
+            text = str(exc).lower()
+            if "disk" in text or "enospc" in text or "no space" in text:
+                conn.execute("UPDATE ingest_jobs SET status='paused-budget', last_error=?, "
+                             "updated_at=? WHERE source_key=?",
+                             ("disk full", db.now(), job["source_key"]))
+                conn.commit()
+                _set_phase(PHASE_IDLE, "القرص اتملى")
+                return {"pulled": report["pulled"], "stopped": "disk-full",
+                        "reason_ar": ("القرص اتملى أثناء الكتابة. وقفت من غير ما أفقد حاجة — "
+                                      "امسح شوية مساحة وأكمل."),
+                        "sources": report["sources"]}
+            raise
         _set_phase(PHASE_REVIEW, f"{added} مادة اتخزنت")
         new_offset = job["offset_rows"] + len(rows)
         conn.execute(

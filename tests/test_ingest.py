@@ -7,14 +7,34 @@ import pytest
 from nexus.ingest import pipeline
 
 
-def test_budget_refuses_when_space_is_short(seeded, monkeypatch):
+def test_start_is_never_blocked_by_a_free_space_prediction(seeded, monkeypatch):
+    """A wrong prediction once blocked imports that would have fit. It must not gate."""
     monkeypatch.setattr(pipeline, "budget_state", lambda conn: {
         "budget_mb": 4096, "store_mb": 10.0, "free_mb": 1200.0, "within_budget": True,
-        "can_start": False, "shortfall_mb": 2896.0})
+        "can_start": False, "shortfall_mb": 2896.0, "df_free_mb": 1200.0})
     result = pipeline.start(seeded)
-    assert result["started"] is False
-    assert "2896" in result["reason_ar"]
-    assert "مش هبدأ" in result["reason_ar"]
+    assert result["started"] is True
+    assert "reason_ar" not in result
+
+
+def test_a_real_disk_full_stops_the_job_cleanly(seeded, monkeypatch):
+    pipeline.ensure_tables(seeded)
+    pipeline.start(seeded, "hf-wikitext")
+
+    def fake_rows(dataset, config_name, split_name, offset, length=20):
+        return {"rows": [{"row_idx": offset, "row": {"text": "فقرة " * 200}}]}
+
+    def disk_full(self, rows):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(pipeline, "fetch_rows", fake_rows)
+    monkeypatch.setattr(pipeline.KnowledgeStore, "store_bulk", disk_full)
+    result = pipeline.step(seeded, "hf-wikitext", rows_per_step=1)
+    assert result["stopped"] == "disk-full"
+    assert "القرص اتملى" in result["reason_ar"]
+    status = seeded.execute("SELECT status FROM ingest_jobs WHERE source_key=?",
+                            ("hf-wikitext",)).fetchone()["status"]
+    assert status == "paused-budget"
 
 
 def test_budget_stops_a_running_import(seeded, monkeypatch):

@@ -385,3 +385,6 @@ button.danger { color: var(--bad); border-color: var(--bad); }
 .ingest-msg.bad { background: rgba(208, 106, 95, .12); color: var(--bad); border: 1px solid var(--bad); }
 .amount-control { margin-top: 10px; }
 .amount-control summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+
+
+.build-badge { display: block; font-size: .72rem; color: var(--muted); text-align: center; }

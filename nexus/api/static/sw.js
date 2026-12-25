@@ -1,7 +1,7 @@
 // Offline shell for NEXUS. The app's own data lives on the phone; this only makes
 // the interface open without a network. API calls are never cached with fake data:
 // when offline they fail, and the page says so.
-const CACHE = "nexus-shell-v1";
+const CACHE = "nexus-shell-__VERSION__";
 const SHELL = ["/", "/static/styles.css", "/static/app.js", "/manifest.webmanifest",
                "/static/icon-192.png", "/static/icon-512.png"];
 
@@ -24,13 +24,12 @@ self.addEventListener("fetch", (event) => {
         status: 503, headers: {"Content-Type": "application/json"}})));
     return;
   }
+  // Network first for the shell: a new build must win over a cached page.
   event.respondWith(
-    caches.match(event.request).then((hit) => hit ||
-      fetch(event.request).then((response) => {
-        const copy = response.clone();
-        caches.open(CACHE).then((cache) => cache.put(event.request, copy)).catch(() => {});
-        return response;
-      }).catch(() => caches.match("/"))
-    )
+    fetch(event.request).then((response) => {
+      const copy = response.clone();
+      caches.open(CACHE).then((cache) => cache.put(event.request, copy)).catch(() => {});
+      return response;
+    }).catch(() => caches.match(event.request).then((hit) => hit || caches.match("/")))
   );
 });

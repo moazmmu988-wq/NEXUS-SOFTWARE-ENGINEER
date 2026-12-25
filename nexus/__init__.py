@@ -19,3 +19,23 @@ The package is split into independent modules with explicit interfaces:
 
 __version__ = "1.0.0"
 __all__ = ["__version__"]
+
+
+def version_commit() -> str:
+    """The build actually running, so the UI can prove which one it is."""
+    import os
+    import subprocess
+    from pathlib import Path
+
+    env = os.environ.get("NEXUS_VERSION")
+    if env:
+        return env.strip()
+    try:
+        result = subprocess.run(["git", "-C", str(Path(__file__).resolve().parent.parent),
+                                 "rev-parse", "--short", "HEAD"],
+                                capture_output=True, text=True, timeout=5)
+        if result.returncode == 0 and result.stdout.strip():
+            return result.stdout.strip()
+    except Exception:
+        pass
+    return "dev"
