@@ -17,7 +17,8 @@ import io
 import zipfile
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, Response,
+                               StreamingResponse)
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -477,6 +478,184 @@ def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = 
         if not question:
             raise HTTPException(400, "question is required")
         return run_research(conn, question, lang=str(payload.get("lang", "ar")))
+
+
+    # -- conversation utilities (search, export, regenerate, edit, drafts) ---
+    @app.get("/api/conversations/search")
+    def search_conversations(q: str = "") -> Dict[str, Any]:
+        needle = q.strip()
+        if not needle:
+            return {"results": []}
+        rows = conn.execute(
+            """SELECT m.conversation_id, c.title, m.role, m.content, m.created_at
+               FROM messages m JOIN conversations c ON c.id = m.conversation_id
+               WHERE m.content LIKE ? ORDER BY m.id DESC LIMIT 40""",
+            (f"%{needle}%",)).fetchall()
+        results, seen = [], set()
+        for row in rows:
+            key = row["conversation_id"]
+            if key in seen:
+                continue
+            seen.add(key)
+            results.append({"conversation_id": key, "title": row["title"],
+                            "role": row["role"], "snippet": row["content"][:200],
+                            "created_at": row["created_at"]})
+        return {"results": results}
+
+    @app.get("/api/conversations/{conversation_id}/export")
+    def export_conversation(conversation_id: int):
+        row = db.get_conversation(conn, conversation_id)
+        if row is None:
+            raise HTTPException(404, "conversation not found")
+        lines = [f"# {row['title']}", "", f"_created: {row['created_at']}_", ""]
+        for message in db.list_messages(conn, conversation_id):
+            who = "أنت" if message["role"] == "user" else "NEXUS"
+            lines.append(f"## {who}")
+            lines.append("")
+            lines.append(message["content"] or "")
+            sources = json.loads(message["sources_json"] or "[]")
+            if sources:
+                lines.append("")
+                lines.append("**المصادر:**")
+                for n, source in enumerate(sources, start=1):
+                    lines.append(f"{n}. {source.get('title','')} — {source.get('url','')} "
+                                 f"({source.get('source','')}, {source.get('license','')})")
+            lines.append("")
+        body = "\n".join(lines)
+        filename = f"conversation-{conversation_id}.md"
+        return Response(content=body, media_type="text/markdown; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+    @app.post("/api/conversations/{conversation_id}/regenerate")
+    def regenerate(conversation_id: int) -> Dict[str, Any]:
+        if db.get_conversation(conn, conversation_id) is None:
+            raise HTTPException(404, "conversation not found")
+        messages = db.list_messages(conn, conversation_id)
+        question = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
+        if not question:
+            raise HTTPException(400, "no question to regenerate")
+        result = answerer.answer(question)
+        message_id = db.add_message(conn, conversation_id, "assistant", result["answer"],
+                                    sources=result.get("sources"), route=result.get("route", ""))
+        return {"id": message_id, "message": {"id": message_id, "role": "assistant",
+                "content": result["answer"], "sources": result.get("sources", []),
+                "attachments": [], "route": result.get("route", ""),
+                "trace": result.get("trace", "")}, "result": result}
+
+    @app.patch("/api/messages/{message_id}")
+    def edit_message(message_id: int, payload: Dict[str, Any]) -> Dict[str, Any]:
+        content = str(payload.get("content", "")).strip()
+        if not content:
+            raise HTTPException(400, "content is required")
+        row = conn.execute("SELECT * FROM messages WHERE id=?", (message_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "message not found")
+        if row["role"] != "user":
+            raise HTTPException(400, "only your own questions can be edited")
+        conn.execute("UPDATE messages SET content=? WHERE id=?", (content, message_id))
+        conn.commit()
+        return {"id": message_id, "content": content}
+
+    @app.get("/api/drafts/{conversation_id}")
+    def get_draft(conversation_id: int) -> Dict[str, Any]:
+        row = conn.execute("SELECT text, updated_at FROM drafts WHERE conversation_id=?",
+                           (conversation_id,)).fetchone()
+        return {"text": row["text"] if row else "", "updated_at": row["updated_at"] if row else ""}
+
+    @app.put("/api/drafts/{conversation_id}")
+    def put_draft(conversation_id: int, payload: Dict[str, Any]) -> Dict[str, Any]:
+        text = str(payload.get("text", ""))
+        conn.execute("INSERT INTO drafts(conversation_id, text, updated_at) VALUES(?,?,?) "
+                     "ON CONFLICT(conversation_id) DO UPDATE SET text=excluded.text, "
+                     "updated_at=excluded.updated_at", (conversation_id, text, db.now()))
+        conn.commit()
+        return {"saved": True, "chars": len(text)}
+
+    # -- what research taught us, training progress, stats, errors ----------
+    @app.get("/api/research/items")
+    def research_items(limit: int = 100) -> Dict[str, Any]:
+        rows = conn.execute(
+            """SELECT id, title, url, source_name, license, created_at, substr(content,1,240) AS preview
+               FROM knowledge_items WHERE kind='research-answer' ORDER BY id DESC LIMIT ?""",
+            (limit,)).fetchall()
+        return {"items": [dict(row) for row in rows]}
+
+    @app.delete("/api/research/items/{item_id}")
+    def delete_research_item(item_id: int) -> Dict[str, Any]:
+        row = conn.execute("SELECT kind FROM knowledge_items WHERE id=?", (item_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "item not found")
+        if row["kind"] != "research-answer":
+            raise HTTPException(400, "only research-derived items can be deleted here")
+        db.delete_knowledge(conn, item_id)
+        return {"deleted": item_id}
+
+    @app.get("/api/training/progress")
+    def training_progress() -> Dict[str, Any]:
+        from ..activity import snapshot
+        row = conn.execute("SELECT * FROM training_runs ORDER BY id DESC LIMIT 1").fetchone()
+        activity = snapshot("ar")
+        training = [item for item in activity["activities"] if item["kind"] == "training"]
+        return {"running": bool(training), "activity": training,
+                "last_run": dict(row) if row else None}
+
+    @app.get("/api/stats")
+    def stats() -> Dict[str, Any]:
+        questions = conn.execute("SELECT COUNT(*) FROM messages WHERE role='user'").fetchone()[0]
+        answers = conn.execute("SELECT COUNT(*) FROM messages WHERE role='assistant'").fetchone()[0]
+        researched = conn.execute(
+            "SELECT COUNT(*) FROM messages WHERE route='research-web'").fetchone()[0]
+        research_items = conn.execute(
+            "SELECT COUNT(*) FROM knowledge_items WHERE kind='research-answer'").fetchone()[0]
+        tiers = {row["tier"]: row["c"] for row in conn.execute(
+            "SELECT tier, COUNT(*) c FROM knowledge_items GROUP BY tier").fetchall()}
+        runs = conn.execute("SELECT COUNT(*) FROM training_runs").fetchone()[0]
+        return {"questions": questions, "answers": answers, "answered_from_research": researched,
+                "research_items": research_items, "tiers": tiers, "training_runs": runs,
+                "conversations": conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0]}
+
+    @app.get("/api/curriculum/search")
+    def curriculum_search(q: str = "", limit: int = 20) -> Dict[str, Any]:
+        needle = q.strip().lower()
+        if not needle:
+            return {"results": []}
+        hits = []
+        for entry in curriculum.entries():
+            haystack = " ".join(str(entry.get(key, "")) for key in
+                                ("term_ar", "term_en", "definition_short", "explanation_simple"))
+            if needle in haystack.lower():
+                hits.append({"id": entry.get("id"), "dictionary": entry.get("dictionary"),
+                             "term_ar": entry.get("term_ar"), "term_en": entry.get("term_en"),
+                             "definition_short": entry.get("definition_short")})
+            if len(hits) >= limit:
+                break
+        return {"results": hits, "count": len(hits)}
+
+    @app.get("/api/errors")
+    def recent_errors(limit: int = 30) -> Dict[str, Any]:
+        from ..logging_setup import recent_errors as recent
+        failures = conn.execute(
+            """SELECT command, exit_code, stderr, started_at FROM lab_runs
+               WHERE exit_code<>0 ORDER BY id DESC LIMIT ?""", (limit,)).fetchall()
+        rejected = conn.execute(
+            """SELECT item_id, reason, at FROM validation_events
+               WHERE verdict='rejected' ORDER BY id DESC LIMIT ?""", (limit,)).fetchall()
+        return {"app_errors": recent(limit),
+                "failed_commands": [dict(row) for row in failures],
+                "rejected_items": [dict(row) for row in rejected]}
+
+    @app.get("/api/disk")
+    def disk_report() -> Dict[str, Any]:
+        from ..health import disk_usage
+        usage = disk_usage()
+        sizes = {}
+        for concern, path in db.db_paths().items():
+            sizes[concern] = path.stat().st_size if path.exists() else 0
+        data_dir = config.data_dir()
+        knowledge_files = sum(1 for _ in data_dir.rglob("*.md")) if data_dir.exists() else 0
+        return {"disk": usage, "databases": sizes, "knowledge_files": knowledge_files,
+                "data_dir": str(data_dir),
+                "total_mb": round(sum(sizes.values()) / 1024 / 1024, 2)}
 
     @app.get("/api/activity")
     def activity_now(lang: str = "ar") -> Dict[str, Any]:

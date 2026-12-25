@@ -151,17 +151,39 @@ class WikipediaProvider(Provider):
                 snippet=text[:240]))
         return results
 
+    _last_call = 0.0
+    _cache: Dict[str, List["Evidence"]] = {}
+
+    def _throttle(self) -> None:
+        # Wikimedia asks clients to space requests out; being polite is also what
+        # keeps us from getting 429s and then silently returning nothing.
+        wait_for = 1.0 - (time.time() - WikipediaProvider._last_call)
+        if wait_for > 0:
+            time.sleep(wait_for)
+        WikipediaProvider._last_call = time.time()
+
     def search(self, query: str, lang: str = "ar", limit: int = 3) -> List[Evidence]:
-        # An Arabic question often names the topic in English; searching both
-        # wikis and ranking by real term overlap beats trusting one index.
-        wikis = ["ar", "en"] if lang == "ar" else ["en"]
+        # Latin terms in an Arabic question search the English wiki better than a
+        # mixed query does, and it costs half the requests.
+        latin = re.findall(r"[A-Za-z][A-Za-z+#.\-]{2,}", query)
+        search_for = " ".join(latin) if latin else query
+        wikis = ["en"] if latin else (["ar", "en"] if lang == "ar" else ["en"])
+        cache_key = f"{search_for}|{limit}"
+        if cache_key in self._cache:
+            return self._cache[cache_key]
         results: List[Evidence] = []
+        errors: List[str] = []
         for wiki in wikis:
+            self._throttle()
             try:
-                results.extend(self._one_wiki(wiki, query, limit))
-            except Exception:
-                continue
-        return results[:limit * 2]
+                results.extend(self._one_wiki(wiki, search_for, limit))
+            except Exception as exc:
+                errors.append(f"{wiki}: {exc}")
+                time.sleep(2)                      # a short backoff, then try the other wiki
+        if not results and errors:
+            raise RuntimeError("; ".join(errors)[:200])
+        self._cache[cache_key] = results[:limit * 2]
+        return self._cache[cache_key]
 
 
 class StackExchangeProvider(Provider):
@@ -170,20 +192,44 @@ class StackExchangeProvider(Provider):
     license = "CC-BY-SA-4.0"
 
     def search(self, query: str, lang: str = "ar", limit: int = 2) -> List[Evidence]:
+        """Answer bodies only: accepted answer first, then the highest voted."""
         site = "stackoverflow"
         found = _json("https://api.stackexchange.com/2.3/search/advanced?" + urllib.parse.urlencode({
             "order": "desc", "sort": "relevance", "q": query, "site": site,
-            "pagesize": max(1, limit), "filter": "withbody"}))
+            "pagesize": max(2, limit), "filter": "withbody"}))
+        questions = [item for item in found.get("items", []) if item.get("is_answered")]
+        if not questions:
+            return []
+        ids = ";".join(str(item["question_id"]) for item in questions[:5])
+        answers = _json(f"https://api.stackexchange.com/2.3/questions/{ids}/answers?" +
+                        urllib.parse.urlencode({
+                            "order": "desc", "sort": "votes", "site": site,
+                            "filter": "withbody", "pagesize": 20}))
+        best: Dict[int, Dict] = {}
+        for answer in answers.get("items", []):
+            question_id = answer.get("question_id")
+            current = best.get(question_id)
+            rank = (1 if answer.get("is_accepted") else 0, answer.get("score", 0))
+            if current is None or rank > current["rank"]:
+                best[question_id] = {"rank": rank, "answer": answer}
         results: List[Evidence] = []
-        for item in found.get("items", [])[:limit]:
-            body = re.sub(r"<[^>]+>", " ", item.get("body", ""))
+        for question in questions:
+            picked = best.get(question["question_id"])
+            if not picked:
+                continue
+            answer = picked["answer"]
+            body = re.sub(r"<pre.*?</pre>", " ", answer.get("body", ""), flags=re.S)
+            body = re.sub(r"<code>.*?</code>", " ", body, flags=re.S)
+            body = re.sub(r"<[^>]+>", " ", body)
             body = re.sub(r"\s+", " ", body).strip()
-            if not body:
+            if len(body) < 200:
                 continue
             results.append(Evidence(
-                title=item.get("title", ""), url=item.get("link", ""), text=clip(body),
-                provider=self.key, license=self.license, snippet=body[:240]))
-        return results
+                title=question.get("title", ""),
+                url=f"{question.get('link', '')}#{answer.get('answer_id')}",
+                text=clip(body), provider=self.key, license=self.license,
+                snippet=body[:240]))
+        return results[:limit]
 
 
 class DuckDuckGoProvider(Provider):

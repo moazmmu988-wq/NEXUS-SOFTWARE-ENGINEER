@@ -297,3 +297,16 @@ a { color: var(--accent); }
    first strong character, so copied English source text is not reordered. */
 .bubble p, .bubble li { unicode-bidi: plaintext; }
 .bubble { overflow-wrap: anywhere; }
+
+
+/* theme sweep: the incoming theme is what moves, so nothing flashes */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { z-index: 2; }
+.theme-sweep {
+  position: fixed; inset: 0; z-index: 9999; pointer-events: none;
+  will-change: transform, opacity;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-new(root) { animation: none !important; }
+  .theme-sweep { display: none !important; }
+}

@@ -32,8 +32,13 @@ class FakeProvider:
 
 
 def test_race_uses_the_first_usable_answer(monkeypatch, seeded):
-    good = Evidence(title="Mutex", url="https://example.test/mutex",
-                    text="A mutex is a lock that stops two threads entering a critical section.",
+    good = Evidence(title="Mutex (thread lock)", url="https://example.test/mutex",
+                    text=("A mutex is a mutual-exclusion lock: a thread must acquire it before "
+                          "entering a critical section and release it afterwards, so only one "
+                          "thread at a time runs that code. Unlike a semaphore a mutex also has "
+                          "an owner, which lets a runtime detect misuse such as releasing a lock "
+                          "the caller never took. Mutexes are used to protect shared state, and "
+                          "they are the building block behind most thread-safe containers."),
                     provider="fake")
     winner = FakeProvider([good])
     slow = FakeProvider([])
@@ -48,9 +53,13 @@ def test_race_uses_the_first_usable_answer(monkeypatch, seeded):
 
 
 def test_research_answer_is_written_into_the_knowledge_store(monkeypatch, seeded):
-    item = Evidence(title="CAP", url="https://example.test/cap",
-                    text="CAP theorem says a distributed store can guarantee only two of "
-                         "consistency, availability and partition tolerance at once.",
+    item = Evidence(title="CAP theorem", url="https://example.test/cap",
+                    text=("The CAP theorem states that a distributed data store can guarantee only "
+                          "two of three properties at the same time: consistency, availability and "
+                          "partition tolerance. Because network partitions do happen, real systems "
+                          "choose between consistency and availability during a partition, which is "
+                          "why databases are usually described as CP or AP. The theorem is a "
+                          "constraint on design, not a rule that forbids one property entirely."),
                     provider="fake")
     monkeypatch.setattr(websearch.providers, "provider_by_key",
                         lambda key: FakeProvider([item]) if key == "wikipedia" else None)
@@ -67,8 +76,11 @@ def test_research_answer_is_written_into_the_knowledge_store(monkeypatch, seeded
 
 
 def test_irrelevant_results_are_not_used(monkeypatch, seeded):
-    noise = Evidence(title="Something else", url="https://example.test/noise",
-                     text="Gardening tips for tomatoes and basil.", provider="fake")
+    noise = Evidence(title="Tomato gardening", url="https://example.test/noise",
+                     text=("Tomatoes need six hours of sun a day and steady watering. Basil grows "
+                           "well next to them and both dislike cold soil, so plant after the last "
+                           "frost and mulch to keep moisture even through the summer months."),
+                     provider="fake")
     monkeypatch.setattr(websearch.providers, "provider_by_key",
                         lambda key: FakeProvider([noise]) if key == "wikipedia" else None)
     result = websearch.research(seeded, "ما هو الـ semaphore؟")
@@ -77,10 +89,14 @@ def test_irrelevant_results_are_not_used(monkeypatch, seeded):
 
 def test_second_time_the_answer_comes_from_memory(monkeypatch, seeded):
     from nexus.runtime import NexusRuntime
-    item = Evidence(title="Kafka exactly-once", url="https://example.test/kafka-eos",
-                    text="Kafka exactly-once semantics means each record is processed once even "
-                         "when producers retry or consumers restart, using idempotent writes and "
-                         "transactional offsets.",
+    item = Evidence(title="Kafka exactly-once semantics", url="https://example.test/kafka-eos",
+                    text=("Kafka exactly-once semantics means each record is processed exactly once "
+                          "even when producers retry or consumers restart. It is built from two "
+                          "pieces: idempotent producers, which let the broker drop duplicate writes "
+                          "from the same producer session, and transactions, which commit consumer "
+                          "offsets together with the produced records. A consumer configured with "
+                          "read_committed only sees records from committed transactions, so a failed "
+                          "attempt leaves no trace in the output topic."),
                     provider="fake")
     monkeypatch.setattr(websearch.providers, "provider_by_key",
                         lambda key: FakeProvider([item]) if key == "wikipedia" else None)

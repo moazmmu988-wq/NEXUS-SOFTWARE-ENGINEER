@@ -81,14 +81,63 @@ async function api(path, options) {
 }
 
 // ---------------------------------------------------------------- i18n
-function applyTheme(theme) {
+function _themeBackground(theme) {
+  const probe = document.createElement("div");
+  probe.setAttribute("data-theme", theme);
+  probe.style.cssText = "position:fixed;left:-9999px;top:0;width:1px;height:1px;background:var(--bg)";
+  document.body.appendChild(probe);
+  const colour = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  return colour;
+}
+
+function _reducedMotion() {
+  return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+// The switch sweeps the whole screen: the incoming theme opens from the bottom
+// edge as a growing circle, so header, sidebar and composer change together with
+// no flash of the old theme. View Transitions where supported, a wipe otherwise.
+function applyTheme(theme, options) {
   const forced = new URLSearchParams(location.search).get("theme");
   const next = theme || forced || localStorage.getItem("nexus-theme") ||
     (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-  document.documentElement.setAttribute("data-theme", next);
-  localStorage.setItem("nexus-theme", next);
-  const button = $("theme-toggle");
-  if (button) button.textContent = next === "dark" ? "☀" : "◐";
+  const animate = !(options && options.instant) && !_reducedMotion();
+  const commit = () => {
+    document.documentElement.setAttribute("data-theme", next);
+    localStorage.setItem("nexus-theme", next);
+    const button = $("theme-toggle");
+    if (button) button.textContent = next === "dark" ? "☀" : "◐";
+  };
+  if (!animate) { commit(); return; }
+
+  if (document.startViewTransition) {
+    const transition = document.startViewTransition(commit);
+    transition.ready.then(() => {
+      const x = window.innerWidth * 0.82;          // starts from the lower corner
+      const y = window.innerHeight;
+      const radius = Math.hypot(Math.max(x, window.innerWidth - x), y) + 80;
+      document.documentElement.animate(
+        { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+        { duration: 900, easing: "cubic-bezier(.22,.61,.36,1)",
+          pseudoElement: "::view-transition-new(root)" });
+    }).catch(() => {});
+    return;
+  }
+
+  // Fallback: a sheet of the incoming background colour wipes up over everything.
+  const sheet = document.createElement("div");
+  sheet.className = "theme-sweep";
+  sheet.style.background = _themeBackground(next);
+  document.body.appendChild(sheet);
+  const animation = sheet.animate(
+    [{ transform: "translateY(100%)" }, { transform: "translateY(0)" }],
+    { duration: 340, easing: "cubic-bezier(.3,.7,.2,1)", fill: "forwards" });
+  animation.onfinish = () => {
+    commit();
+    const fade = sheet.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: "forwards" });
+    fade.onfinish = () => sheet.remove();
+  };
 }
 
 function applyLang() {
