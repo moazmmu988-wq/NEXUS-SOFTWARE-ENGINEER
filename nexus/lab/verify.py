@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import subprocess
 import time
 from pathlib import Path
 from typing import Dict, List
@@ -39,14 +40,54 @@ def _step(name: str, result, detail: str = "") -> Dict:
             "ok": bool(data.get("allowed")) and data.get("exit_code") == 0}
 
 
+def parse_installed(output: str) -> List[str]:
+    """Read `proot-distro list` output. The distro's own report is the source of truth.
+
+    Format varies between versions, so accept every line that names a distro and
+    says it is installed, e.g. "  * debian (installed)" or "✔ debian".
+    """
+    installed: List[str] = []
+    for line in (output or "").splitlines():
+        low = line.lower()
+        if "installed" not in low or "not installed" in low:
+            continue
+        for token in low.replace("(", " ").replace(")", " ").replace("*", " ").replace("✔", " ").split():
+            if token and token not in ("installed", "distro", "distribution", "supported", "the", "-"):
+                installed.append(token.strip(":,"))
+                break
+    return installed
+
+
+def installed_distros(lab: LabRunner) -> List[str]:
+    try:
+        result = subprocess.run(["proot-distro", "list"], capture_output=True, text=True,
+                                timeout=30)
+        return parse_installed(result.stdout)
+    except Exception:
+        return []
+
+
+def rootfs_candidates(lab: LabRunner) -> List[Path]:
+    prefixes = [os.environ.get("PREFIX", ""), "/data/data/com.termux/files/usr",
+                str(Path.home() / ".." / "usr")]
+    paths = [Path(prefix) / "var/lib/proot-distro/installed-rootfs" / lab.distro
+             for prefix in prefixes if prefix]
+    paths.append(Path.home() / ".proot-distro" / lab.distro)
+    return paths
+
+
 def status(conn: sqlite3.Connection) -> Dict:
     lab = LabRunner(conn)
     proot = lab.proot_available()
-    rootfs_candidates = [Path(os.environ.get("PREFIX", "")) / "var/lib/proot-distro/installed-rootfs" / lab.distro,
-                         Path.home() / ".proot-distro" / lab.distro]
-    rootfs = next((path for path in rootfs_candidates if path.exists()), None)
+    reported = installed_distros(lab) if proot else []
+    rootfs = next((path for path in rootfs_candidates(lab) if path.exists()), None)
+    # The distro's own list is authoritative: a missing directory in an unexpected
+    # place must never make an installed distro look absent.
+    rootfs_present = lab.distro in reported or rootfs is not None
     return {"proot_installed": proot, "distro": lab.distro,
-            "rootfs_present": rootfs is not None, "rootfs_path": str(rootfs) if rootfs else "",
+            "distro_reported_installed": lab.distro in reported,
+            "installed_distros": reported,
+            "rootfs_present": rootfs_present, "rootfs_path": str(rootfs) if rootfs else "",
             "mode": lab.mode(), "install_command": INSTALL_COMMAND,
             "kernel_boundary_ar": ("proot ليست آلة افتراضية: النواة هي نواة أندرويد نفسها. "
                                    "لذلك لا docker ولا systemd ولا root حقيقي، لكن bash وapt وgcc "
