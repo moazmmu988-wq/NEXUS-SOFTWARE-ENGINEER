@@ -178,6 +178,7 @@ class LabRunner:
         try:
             proc = subprocess.run(argv, cwd=str(workdir), env=env, capture_output=True,
                                   text=True, timeout=timeout or self.timeout,
+                                  stdin=subprocess.DEVNULL,  # no interactive input, ever
                                   preexec_fn=self._limits())
             result = LabResult(display, proc.returncode, proc.stdout or "", proc.stderr or "",
                                int((time.time() - t0) * 1000), True, mode)
@@ -188,7 +189,13 @@ class LabRunner:
             result = LabResult(display, 127, "", f"{argv[0]} not found", 0, True, mode,
                                "executable missing")
         except OSError as exc:
-            result = LabResult(display, 126, "", str(exc), 0, True, mode, "os error")
+            import errno as _errno
+            if getattr(exc, "errno", None) == _errno.EAGAIN:
+                reason = ("process limit reached: the phone (or this machine) already has too many "
+                          "processes for the lab's limit; close other apps and try again")
+            else:
+                reason = f"os error: {exc}"
+            result = LabResult(display, 126, "", str(exc), 0, True, mode, reason)
         return self._record(result, started_at, t0)
 
     def _record(self, result: LabResult, started_at: str, t0: float) -> LabResult:

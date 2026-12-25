@@ -93,7 +93,7 @@
     "timeout_seconds": 120,
     "memory_limit_mb": 1024,
     "file_limit_mb": 512,
-    "max_processes": 64,
+    "max_processes": 256,
     "allowed_commands": [
       "python",
       "python3",
