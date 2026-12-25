@@ -1230,4 +1230,9 @@ async function boot() {
   pollActivity();
   activityTimer = setInterval(pollActivity, 2000);
 }
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => { /* offline shell unavailable */ });
+  });
+}
 boot();

@@ -741,6 +741,17 @@ def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = 
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
+    @app.get("/manifest.webmanifest")
+    def manifest():
+        path = Path(__file__).parent / "static" / "manifest.webmanifest"
+        return FileResponse(path, media_type="application/manifest+json")
+
+    @app.get("/sw.js")
+    def service_worker():
+        path = Path(__file__).parent / "static" / "sw.js"
+        return FileResponse(path, media_type="application/javascript",
+                            headers={"Service-Worker-Allowed": "/"})
+
     @app.get("/", response_class=HTMLResponse)
     def index() -> Any:
         page = STATIC_DIR / "index.html"
