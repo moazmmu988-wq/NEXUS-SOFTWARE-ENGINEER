@@ -16,6 +16,7 @@ How it behaves, and why:
 from __future__ import annotations
 
 import json
+import os
 import logging
 import re
 import sqlite3
@@ -32,8 +33,10 @@ from ..knowledge_store import KnowledgeStore
 
 USER_AGENT = "NexusSoftwareEngineer/1.0 (+local ingest)"
 log = logging.getLogger("nexus.ingest")
-ROWS_API = "https://datasets-server.huggingface.co/rows"
-SPLITS_API = "https://datasets-server.huggingface.co/splits"
+# The datasets-server endpoint; overridable so the retry and resume paths can be
+# exercised against a local stand-in without downloading anything.
+ROWS_API = os.environ.get("NEXUS_INGEST_ROWS_API") or "https://datasets-server.huggingface.co/rows"
+SPLITS_API = os.environ.get("NEXUS_INGEST_SPLITS_API") or "https://datasets-server.huggingface.co/splits"
 DEFAULT_BUDGET_MB = 4096
 CHUNK_CHARS = 900
 MAX_CHUNKS_PER_STEP = 400
@@ -57,6 +60,8 @@ PHASE_STORE = "بيخزن"
 PHASE_REVIEW = "بيراجع"
 PHASE_DONE = "بيتم الإنتهاء"
 _phase = {"phase": PHASE_IDLE, "detail": "", "at": ""}
+# What this session has pulled, so mobile data is never spent silently.
+SESSION = {"started_at": "", "bytes": 0, "cap_mb": 25.0, "steps": 0}
 
 
 def _set_phase(phase: str, detail: str = "") -> None:
@@ -164,11 +169,14 @@ def fetch_rows(dataset: str, config_name: str, split_name: str, offset: int,
     """Fetch up to `length` rows, in legal slices of at most 100 per request."""
     collected: List[Dict] = []
     cursor = offset
+    total_bytes = 0
     while len(collected) < length:
         want = min(MAX_ROWS_PER_REQUEST, length - len(collected))
         query = urllib.parse.urlencode({"dataset": dataset, "config": config_name,
                                         "split": split_name, "offset": cursor, "length": want})
-        payload = json.loads(_get_with_retry(f"{ROWS_API}?{query}").decode())
+        raw = _get_with_retry(f"{ROWS_API}?{query}")
+        total_bytes += len(raw)
+        payload = json.loads(raw.decode())
         rows = payload.get("rows", [])
         if not rows:
             break
@@ -176,7 +184,7 @@ def fetch_rows(dataset: str, config_name: str, split_name: str, offset: int,
         cursor += len(rows)
         if len(rows) < want:
             break
-    return {"rows": collected}
+    return {"rows": collected, "_bytes": total_bytes}
 
 
 def _chunks(text: str) -> List[str]:
@@ -232,17 +240,46 @@ def start(conn: sqlite3.Connection, source_key: Optional[str] = None) -> Dict:
     the 4 GB cap stops it. See `step()`.
     """
     ensure_tables(conn)
+    SESSION.update({"started_at": db.now(), "bytes": 0, "steps": 0,
+                    "cap_mb": _session_cap_mb()})
     state = budget_state(conn)
     sources = [s for s in DEFAULT_SOURCES if source_key is None or s["key"] == source_key]
     for source in sources:
         conn.execute(
-            """INSERT INTO ingest_jobs(source_key, dataset, config_name, split_name, updated_at)
-               VALUES(?,?,?,?,?) ON CONFLICT(source_key) DO UPDATE SET status='running',
+            """INSERT INTO ingest_jobs(source_key, dataset, config_name, split_name,
+                                     status, last_error, updated_at)
+               VALUES(?,?,?,?,'running','',?)
+               ON CONFLICT(source_key) DO UPDATE SET status='running', last_error='',
                updated_at=excluded.updated_at""",
             (source["key"], source["dataset"], source["config"], source["split"], db.now()))
     conn.commit()
     _stop.clear()
     return {"started": True, "sources": [s["key"] for s in sources], "budget": state}
+
+
+def close_stale_jobs(conn: sqlite3.Connection) -> int:
+    """Close jobs left running by a previous process. Nothing resumes by itself."""
+    ensure_tables(conn)
+    closed = conn.execute(
+        "UPDATE ingest_jobs SET status='stopped', last_error=?, updated_at=? "
+        "WHERE status IN ('running','idle','waiting')",
+        ("اتقفل مع إغلاق السيرفر — محتاج تبدأه بنفسك", db.now())).rowcount
+    conn.commit()
+    return closed
+
+
+def _session_cap_mb() -> float:
+    try:
+        value = config.get("ingest", "session_cap_mb", 25)
+        return max(1.0, float(value))
+    except Exception:
+        return 25.0
+
+
+def session_state() -> Dict:
+    used = round(SESSION["bytes"] / 1024 / 1024, 2)
+    return {"started_at": SESSION["started_at"], "mb": used, "cap_mb": SESSION["cap_mb"],
+            "steps": SESSION["steps"], "remaining_mb": round(max(0.0, SESSION["cap_mb"] - used), 2)}
 
 
 def stop(conn: sqlite3.Connection) -> Dict:
@@ -263,6 +300,7 @@ def status(conn: sqlite3.Connection) -> Dict:
               "chunks": sum(r["chunks_done"] for r in rows),
               "mb": round(sum(r["bytes_done"] for r in rows) / 1024 / 1024, 2)}
     return {"jobs": rows, "budget": state, "phase": dict(_phase), "totals": totals,
+            "session": session_state(),
             "last_fetch": dict(LAST_FETCH),
             "worker_alive": bool(_thread and _thread.is_alive()),
             "running": any(r["status"] == "running" for r in rows),
@@ -274,9 +312,23 @@ def status(conn: sqlite3.Connection) -> Dict:
 
 
 def step(conn: sqlite3.Connection, source_key: Optional[str] = None,
-         rows_per_step: int = 20) -> Dict:
-    """Pull one small slice, index it, remember where we stopped."""
+         rows_per_step: int = 20, autostart: bool = False) -> Dict:
+    """Pull one small slice, index it, remember where we stopped.
+
+    Nothing starts by itself: a job only exists because someone pressed start.
+    """
     ensure_tables(conn)
+    if not SESSION["started_at"]:
+        SESSION.update({"started_at": db.now(), "bytes": 0, "steps": 0,
+                        "cap_mb": _session_cap_mb()})
+    if SESSION["bytes"] >= SESSION["cap_mb"] * 1024 * 1024:
+        conn.execute("UPDATE ingest_jobs SET status='paused-cap', updated_at=? "
+                     "WHERE status IN ('running','idle','waiting')", (db.now(),))
+        conn.commit()
+        _set_phase(PHASE_IDLE, f"وصلت لحد الجلسة {SESSION['cap_mb']} ميجا")
+        return {"pulled": 0, "stopped": "session-cap",
+                "reason_ar": (f"وصلت لحد البيانات للجلسة دي ({SESSION['cap_mb']} ميجا). "
+                              "وقفت لوحدي — تقدر تبدأ تاني لما تحب.")}
     state = budget_state(conn)
     if not state["within_budget"]:
         conn.execute("UPDATE ingest_jobs SET status='paused-budget', updated_at=?",
@@ -287,6 +339,8 @@ def step(conn: sqlite3.Connection, source_key: Optional[str] = None,
 
     existing = conn.execute("SELECT COUNT(*) FROM ingest_jobs").fetchone()[0]
     if not existing:
+        if not autostart:
+            return {"pulled": 0, "reason_ar": "مفيش مهمة استيراد شغالة. ابدأ الأول بزر «ابدأ الاستيراد»."}
         started = start(conn, source_key)
         if not started.get("started"):
             return {"pulled": 0, "reason_ar": started.get("reason_ar", "")}
@@ -307,6 +361,8 @@ def step(conn: sqlite3.Connection, source_key: Optional[str] = None,
         try:
             payload = fetch_rows(source["dataset"], job["config_name"], job["split_name"],
                                  job["offset_rows"], rows_per_step)
+            SESSION["bytes"] += int(payload.get("_bytes") or 0)
+            SESSION["steps"] += 1
             _set_phase(PHASE_PULL, f"{len(payload.get('rows', []))} صف من {source['name']}")
         except Exception as exc:
             code = getattr(exc, "code", 0)
@@ -379,6 +435,11 @@ def run_forever(conn: sqlite3.Connection, interval_seconds: int = 4,
     cap, so a real amount lands per run instead of a token batch.
     """
     while not _stop.is_set():
+        active = conn.execute("SELECT COUNT(*) FROM ingest_jobs "
+                              "WHERE status IN ('running','idle','waiting')").fetchone()[0]
+        if not active:
+            _set_phase(PHASE_IDLE, "مفيش مهمة شغالة — العامل قفل ومش بيسحب حاجة")
+            break
         started = time.time()
         pulled_this_cycle = 0
         while not _stop.is_set() and (time.time() - started) < max_seconds_per_cycle:
@@ -389,7 +450,7 @@ def run_forever(conn: sqlite3.Connection, interval_seconds: int = 4,
                 log.warning("ingest step failed: %s", exc)
                 time.sleep(5)
                 break
-            if result.get("stopped") == "budget":
+            if result.get("stopped") in ("budget", "session-cap"):
                 _set_phase(PHASE_IDLE, "وصل للحد، مستني مساحة")
                 break
             pulled_this_cycle += result.get("pulled", 0)

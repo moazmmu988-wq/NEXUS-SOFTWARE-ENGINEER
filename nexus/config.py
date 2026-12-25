@@ -73,6 +73,10 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "max_checkpoints": 12,
         "min_corpus_chars": 2000,
     },
+    "ingest": {
+        "enabled": True,
+        "session_cap_mb": 25,
+    },
     "model_api": {
         "enabled": True,
         "provider": "auto",

@@ -868,7 +868,13 @@ async function loadIngest() {
   }
   if ($("ingest-phase")) {
     const phase = data.phase || {};
-    $("ingest-phase").textContent = `${phase.phase || "متوقف"}${phase.detail ? " · " + phase.detail : ""}`;
+    const session = data.session || {};
+    const worker = data.worker_alive
+      ? "العامل شغال دلوقتي"
+      : (data.running ? "العامل مش شغال" : "مفيش استيراد شغال");
+    $("ingest-phase").textContent =
+      `${phase.phase || "متوقف"}${phase.detail ? " · " + phase.detail : ""} · ${worker}` +
+      (session.started_at ? ` · الجلسة دي: ${session.mb || 0} من ${session.cap_mb || 25} ميجا` : "");
     $("ingest-phase").className = "ingest-phase" + (data.worker_alive ? " live" : "");
   }
   if ($("ingest-fetch")) {

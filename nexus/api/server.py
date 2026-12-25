@@ -110,17 +110,17 @@ def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = 
     def _startup() -> None:
         runtime.start()
         scheduler.start()
-        # The ingest job belongs to the server: if it was running when the app was
-        # closed, it picks up where it stopped. A browser tab never owns it.
+        # Ingestion never resumes by itself. A job left running when the server
+        # stopped is closed here, because an unattended loop on a phone spends
+        # mobile data. Only an explicit press of "ابدأ الاستيراد" starts one.
         try:
             from ..ingest import pipeline as ingest_pipeline
             ingest_pipeline.ensure_tables(conn)
-            resumable = conn.execute(
-                "SELECT COUNT(*) FROM ingest_jobs WHERE status='running'").fetchone()[0]
-            if resumable and config.get("ingest", "enabled", True):
-                ingest_pipeline.start_background(conn)
+            closed = ingest_pipeline.close_stale_jobs(conn)
+            if closed:
+                log.info("closed %s ingest job(s) left over from a previous run", closed)
         except Exception as exc:  # ingestion must never stop the app from booting
-            log.warning("ingest worker did not start: %s", exc)
+            log.warning("ingest cleanup failed: %s", exc)
 
     @app.on_event("shutdown")
     def _shutdown() -> None:
@@ -706,7 +706,7 @@ def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = 
     def ingest_step(payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         from ..ingest import pipeline
         rows = int((payload or {}).get("rows", 20))
-        return pipeline.step(conn, rows_per_step=rows)
+        return pipeline.step(conn, rows_per_step=rows, autostart=True)
 
     @app.post("/api/ingest/stop")
     def ingest_stop() -> Dict[str, Any]:

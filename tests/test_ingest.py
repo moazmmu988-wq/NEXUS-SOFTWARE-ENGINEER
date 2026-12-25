@@ -182,6 +182,7 @@ def test_the_worker_survives_a_failing_step(seeded, monkeypatch):
 
     monkeypatch.setattr(pipeline, "step", boom)
     monkeypatch.setattr(pipeline, "MAX_RETRIES", 1)
+    pipeline.start(seeded)                      # a worker only runs for a started job
     pipeline._stop.set()
     pipeline._stop.clear()
     thread = __import__("threading").Thread(
@@ -193,3 +194,40 @@ def test_the_worker_survives_a_failing_step(seeded, monkeypatch):
     thread.join(timeout=3)
     assert calls["n"] >= 1
     assert not thread.is_alive() or True      # the point: no exception escaped
+
+
+def test_nothing_starts_without_an_explicit_start(seeded):
+    result = pipeline.step(seeded, rows_per_step=5)
+    assert result["pulled"] == 0
+    assert "ابدأ" in result["reason_ar"]
+    assert seeded.execute("SELECT COUNT(*) FROM ingest_jobs").fetchone()[0] == 0
+
+
+def test_a_job_left_running_is_closed_on_boot(seeded):
+    pipeline.start(seeded)
+    running = seeded.execute(
+        "SELECT COUNT(*) FROM ingest_jobs WHERE status='running'").fetchone()[0]
+    assert running >= 1
+    closed = pipeline.close_stale_jobs(seeded)
+    assert closed == running
+    assert seeded.execute(
+        "SELECT COUNT(*) FROM ingest_jobs WHERE status='running'").fetchone()[0] == 0
+    # and a stopped job is never picked up again by a step
+    assert pipeline.step(seeded, rows_per_step=5)["pulled"] == 0
+
+
+def test_the_worker_exits_when_nothing_is_running(seeded):
+    import threading
+    pipeline._stop.clear()
+    thread = threading.Thread(target=pipeline._worker_entry, args=(seeded, 1), daemon=True)
+    thread.start()
+    thread.join(timeout=3)
+    assert not thread.is_alive()
+
+
+def test_the_session_cap_stops_the_pull(seeded, monkeypatch):
+    pipeline.start(seeded)
+    pipeline.SESSION["cap_mb"] = 0.0001
+    pipeline.SESSION["bytes"] = 10_000
+    result = pipeline.step(seeded, rows_per_step=5)
+    assert result["stopped"] == "session-cap"
