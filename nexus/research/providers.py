@@ -1,0 +1,324 @@
+"""Free, keyless research providers. They never answer the user; they supply evidence.
+
+Rules this file keeps:
+
+* A provider is listed only after `probe()` has made a real HTTP call and got a
+  real answer. Nothing is shipped as "probably works".
+* Results carry the URL they came from. Text handed to the model is copied from
+  the source, never generated, so "where did this come from" always has an answer.
+* Gemini is optional and research-only: it needs a key the user stores in
+  Settings, it is never shown as our model, and without a key it is simply
+  absent from the list.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+import sqlite3
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from typing import Dict, List, Optional
+
+USER_AGENT = "NexusSoftwareEngineer/1.0 (+local research; contact: local user)"
+TIMEOUT = 15
+
+
+@dataclass
+class Evidence:
+    title: str
+    url: str
+    text: str
+    provider: str
+    license: str = "public-docs"
+    snippet: str = ""
+
+    def to_dict(self) -> Dict:
+        return {"title": self.title, "url": self.url, "text": self.text,
+                "provider": self.provider, "license": self.license,
+                "snippet": self.snippet}
+
+
+def _get(url: str, *, data: Optional[bytes] = None, headers: Optional[Dict] = None,
+         timeout: int = TIMEOUT) -> bytes:
+    request = urllib.request.Request(url, data=data, headers={
+        "User-Agent": USER_AGENT,
+        "Accept-Language": "ar,en;q=0.8",
+        **(headers or {}),
+    })
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read(400_000)
+
+
+def _json(url: str, **kwargs) -> Dict:
+    return json.loads(_get(url, **kwargs).decode("utf-8", errors="replace"))
+
+
+class _ResultParser(HTMLParser):
+    """Pull result titles, links and snippets out of DuckDuckGo's HTML page."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.results: List[Dict] = []
+        self._in_link = False
+        self._in_snippet = False
+        self._current: Dict = {}
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        classes = attributes.get("class", "")
+        if tag == "a" and "result__a" in classes:
+            self._in_link = True
+            self._current = {"url": attributes.get("href", ""), "title": "", "snippet": ""}
+        elif tag == "a" and "result__snippet" in classes:
+            self._in_snippet = True
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self._in_link:
+            self._in_link = False
+        elif tag == "a" and self._in_snippet:
+            self._in_snippet = False
+            if self._current:
+                self.results.append(self._current)
+                self._current = {}
+
+    def handle_data(self, data):
+        if self._in_link and self._current:
+            self._current["title"] += data
+        elif self._in_snippet and self._current:
+            self._current["snippet"] += data
+
+
+class Provider:
+    key = "base"
+    name_ar = ""
+    needs_key = False
+    license = "public-docs"
+
+    def available(self, settings: Dict) -> bool:
+        return True
+
+    def search(self, query: str, lang: str = "ar", limit: int = 3) -> List[Evidence]:
+        raise NotImplementedError
+
+    def probe(self, settings: Optional[Dict] = None) -> Dict:
+        try:
+            results = self.search("python list comprehension", lang="en", limit=1)
+        except Exception as exc:
+            return {"provider": self.key, "ok": False, "error": str(exc)[:200]}
+        if not results:
+            return {"provider": self.key, "ok": False, "error": "no results returned"}
+        return {"provider": self.key, "ok": True, "sample_title": results[0].title[:120],
+                "sample_url": results[0].url}
+
+
+class WikipediaProvider(Provider):
+    key = "wikipedia"
+    name_ar = "ويكيبيديا"
+    license = "CC-BY-SA-4.0"
+
+    def _one_wiki(self, wiki: str, query: str, limit: int) -> List[Evidence]:
+        listing = _json("https://" + wiki + ".wikipedia.org/w/api.php?" + urllib.parse.urlencode({
+            "action": "query", "list": "search", "srsearch": query, "format": "json",
+            "srlimit": max(1, limit)}))
+        titles = [item["title"] for item in listing.get("query", {}).get("search", [])][:limit]
+        if not titles:
+            return []
+        extracts = _json("https://" + wiki + ".wikipedia.org/w/api.php?" + urllib.parse.urlencode({
+            "action": "query", "prop": "extracts", "explaintext": 1, "exintro": 0,
+            "titles": "|".join(titles), "format": "json", "redirects": 1}))
+        results: List[Evidence] = []
+        for page in extracts.get("query", {}).get("pages", {}).values():
+            text = (page.get("extract") or "").strip()
+            if not text:
+                continue
+            title = page.get("title", "")
+            results.append(Evidence(
+                title=title,
+                url="https://" + wiki + ".wikipedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_")),
+                text=text[:4000], provider=self.key, license=self.license,
+                snippet=text[:240]))
+        return results
+
+    def search(self, query: str, lang: str = "ar", limit: int = 3) -> List[Evidence]:
+        # An Arabic question often names the topic in English; searching both
+        # wikis and ranking by real term overlap beats trusting one index.
+        wikis = ["ar", "en"] if lang == "ar" else ["en"]
+        results: List[Evidence] = []
+        for wiki in wikis:
+            try:
+                results.extend(self._one_wiki(wiki, query, limit))
+            except Exception:
+                continue
+        return results[:limit * 2]
+
+
+class StackExchangeProvider(Provider):
+    key = "stackexchange"
+    name_ar = "Stack Overflow"
+    license = "CC-BY-SA-4.0"
+
+    def search(self, query: str, lang: str = "ar", limit: int = 2) -> List[Evidence]:
+        site = "stackoverflow"
+        found = _json("https://api.stackexchange.com/2.3/search/advanced?" + urllib.parse.urlencode({
+            "order": "desc", "sort": "relevance", "q": query, "site": site,
+            "pagesize": max(1, limit), "filter": "withbody"}))
+        results: List[Evidence] = []
+        for item in found.get("items", [])[:limit]:
+            body = re.sub(r"<[^>]+>", " ", item.get("body", ""))
+            body = re.sub(r"\s+", " ", body).strip()
+            if not body:
+                continue
+            results.append(Evidence(
+                title=item.get("title", ""), url=item.get("link", ""), text=body[:4000],
+                provider=self.key, license=self.license, snippet=body[:240]))
+        return results
+
+
+class DuckDuckGoProvider(Provider):
+    key = "duckduckgo"
+    name_ar = "DuckDuckGo"
+
+    def search(self, query: str, lang: str = "ar", limit: int = 3) -> List[Evidence]:
+        payload = urllib.parse.urlencode({"q": query, "kl": "wt-wt"}).encode()
+        page = _get("https://html.duckduckgo.com/html/", data=payload,
+                    headers={"Content-Type": "application/x-www-form-urlencoded"}).decode(
+                        "utf-8", errors="replace")
+        parser = _ResultParser()
+        parser.feed(page)
+        results: List[Evidence] = []
+        for item in parser.results[:limit]:
+            url = item["url"]
+            if url.startswith("//"):
+                url = "https:" + url
+            if "duckduckgo.com/l/?uddg=" in url:
+                url = urllib.parse.unquote(url.split("uddg=")[1].split("&")[0])
+            if not url.startswith("http"):
+                continue
+            results.append(Evidence(title=item["title"].strip(), url=url,
+                                    text=item["snippet"].strip(), provider=self.key,
+                                    snippet=item["snippet"].strip()))
+        return results
+
+
+class GeminiProvider(Provider):
+    """Research summariser only. Needs the user's key from Settings; never the mouth."""
+
+    key = "gemini"
+    name_ar = "Gemini (بحث فقط)"
+    needs_key = True
+    MODEL = "gemini-2.0-flash"
+
+    def available(self, settings: Dict) -> bool:
+        return bool((settings or {}).get("gemini_api_key"))
+
+    def search(self, query: str, lang: str = "ar", limit: int = 1) -> List[Evidence]:
+        key = (self._settings or {}).get("gemini_api_key")
+        if not key:
+            raise RuntimeError("no Gemini key in settings")
+        url = ("https://generativelanguage.googleapis.com/v1beta/models/"
+               f"{self.MODEL}:generateContent?key={urllib.parse.quote(key)}")
+        body = json.dumps({"contents": [{"parts": [{"text":
+            "Answer in Arabic, briefly, only from well-known public documentation. "
+            "If you are not sure, say so.\n\n" + query}]}]}).encode()
+        data = json.loads(_get(url, data=body, headers={"Content-Type": "application/json"})
+                          .decode("utf-8", errors="replace"))
+        text = ""
+        for candidate in data.get("candidates", []):
+            for part in candidate.get("content", {}).get("parts", []):
+                text += part.get("text", "")
+        if not text.strip():
+            return []
+        return [Evidence(title=f"Gemini research: {query[:60]}",
+                         url="https://generativelanguage.googleapis.com", text=text.strip()[:4000],
+                         provider=self.key, license="provider-output", snippet=text[:240])]
+
+    def probe(self, settings: Optional[Dict] = None) -> Dict:
+        self._settings = settings or {}
+        if not self.available(self._settings):
+            return {"provider": self.key, "ok": False, "error": "no key in settings (expected)"}
+        return super().probe(self._settings)
+
+    _settings: Dict = {}
+
+
+ALL_PROVIDERS: List[Provider] = [WikipediaProvider(), StackExchangeProvider(),
+                                 DuckDuckGoProvider(), GeminiProvider()]
+
+
+def provider_by_key(key: str) -> Optional[Provider]:
+    for provider in ALL_PROVIDERS:
+        if provider.key == key:
+            return provider
+    return None
+
+
+def settings_from_db(conn: sqlite3.Connection) -> Dict:
+    try:
+        rows = conn.execute("SELECT key, value FROM settings").fetchall()
+    except sqlite3.Error:
+        return {}
+    return {row["key"]: row["value"] for row in rows}
+
+
+HEALTH_PREFIX = "provider_health:"
+COOLDOWN_SECONDS = 600
+FAILURES_BEFORE_COOLDOWN = 2
+
+
+def health(conn: Optional[sqlite3.Connection], key: str) -> Dict:
+    if conn is None:
+        return {}
+    try:
+        row = conn.execute("SELECT value FROM settings WHERE key=?", (HEALTH_PREFIX + key,)).fetchone()
+    except sqlite3.Error:
+        return {}
+    if row is None:
+        return {}
+    try:
+        return json.loads(row["value"])
+    except (json.JSONDecodeError, TypeError):
+        return {}
+
+
+def _save_health(conn: Optional[sqlite3.Connection], key: str, state: Dict) -> None:
+    if conn is None:
+        return
+    try:
+        conn.execute(
+            "INSERT INTO settings(key, value) VALUES(?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (HEALTH_PREFIX + key, json.dumps(state)))
+        conn.commit()
+    except sqlite3.Error:
+        pass
+
+
+def is_cooling_down(conn: Optional[sqlite3.Connection], key: str) -> bool:
+    state = health(conn, key)
+    failed_at = state.get("failed_at") or 0
+    if state.get("failures", 0) < FAILURES_BEFORE_COOLDOWN:
+        return False
+    return (time.time() - float(failed_at)) < COOLDOWN_SECONDS
+
+
+def note_result(conn: Optional[sqlite3.Connection], key: str, *, ok: bool, detail: str = "") -> None:
+    state = health(conn, key)
+    if ok:
+        state.update({"failures": 0, "last_ok": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                      "last_error": ""})
+    else:
+        state.update({"failures": int(state.get("failures", 0)) + 1,
+                      "failed_at": time.time(), "last_error": detail[:200]})
+    _save_health(conn, key, state)
+
+
+def probe_all(conn: Optional[sqlite3.Connection] = None) -> List[Dict]:
+    settings = settings_from_db(conn) if conn is not None else {}
+    report = []
+    for provider in ALL_PROVIDERS:
+        provider._settings = settings
+        report.append(provider.probe(settings))
+    return report

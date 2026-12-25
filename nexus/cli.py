@@ -252,6 +252,14 @@ def cmd_project(args) -> int:
     return 0
 
 
+def cmd_lab_verify(args) -> int:
+    from .lab.verify import verify
+
+    conn = db.init()
+    _print_json(verify(conn, allow_apt=args.apt, local=args.local))
+    return 0
+
+
 def cmd_runtimes(args) -> int:
     from .lab.runtimes import UNSUPPORTED, detect, install, install_plan
     from .lab.runner import LabRunner
@@ -434,6 +442,13 @@ def build_parser() -> argparse.ArgumentParser:
     lab = sub.add_parser("lab", help="run an allowlisted command in the sandbox")
     lab.add_argument("command", nargs="+")
     lab.set_defaults(func=cmd_lab)
+
+    lab_verify = sub.add_parser("lab-verify", help="prove the lab is real Linux, with evidence")
+    lab_verify.add_argument("--local", action="store_true",
+                            help="run the same steps on the host Linux, clearly labelled as such")
+    lab_verify.add_argument("--apt", action="store_true",
+                            help="also run apt-get update and install a small package")
+    lab_verify.set_defaults(func=cmd_lab_verify)
 
     backup = sub.add_parser("backup", help="export or import the knowledge database")
     backup.add_argument("action", choices=["export", "import"])

@@ -447,6 +447,37 @@ def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = 
         rows = conn.execute("SELECT * FROM projects ORDER BY id DESC LIMIT 20").fetchall()
         return {"projects": [dict(row) for row in rows]}
 
+    @app.get("/api/lab/status")
+    def lab_status() -> Dict[str, Any]:
+        from ..lab.verify import status as lab_status_fn
+        return lab_status_fn(conn)
+
+    @app.post("/api/lab/verify")
+    def lab_verify(payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        from ..lab.verify import verify as lab_verify_fn
+        return lab_verify_fn(conn, allow_apt=bool((payload or {}).get("apt")))
+
+    @app.get("/api/providers")
+    def providers_report() -> Dict[str, Any]:
+        from ..research.providers import ALL_PROVIDERS, health, settings_from_db
+        settings = settings_from_db(conn)
+        return {"providers": [{"key": p.key, "name_ar": p.name_ar, "needs_key": p.needs_key,
+                               "available": p.available(settings), "health": health(conn, p.key)}
+                              for p in ALL_PROVIDERS]}
+
+    @app.post("/api/providers/probe")
+    def providers_probe() -> Dict[str, Any]:
+        from ..research.providers import probe_all
+        return {"results": probe_all(conn)}
+
+    @app.post("/api/research")
+    def research_query(payload: Dict[str, Any]) -> Dict[str, Any]:
+        from ..research.websearch import research as run_research
+        question = str(payload.get("question", "")).strip()
+        if not question:
+            raise HTTPException(400, "question is required")
+        return run_research(conn, question, lang=str(payload.get("lang", "ar")))
+
     @app.get("/api/activity")
     def activity_now(lang: str = "ar") -> Dict[str, Any]:
         from ..activity import snapshot

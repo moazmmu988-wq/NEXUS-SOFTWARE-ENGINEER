@@ -72,6 +72,12 @@
       "public-docs",
       "user-supplied",
       "CC-BY-SA-3.0"
+    ],
+    "web_fallback": true,
+    "web_fallback_providers": [
+      "wikipedia",
+      "stackexchange",
+      "gemini"
     ]
   },
   "learning": {
@@ -118,7 +124,16 @@
       "ruby",
       "php",
       "bash",
-      "which"
+      "which",
+      "uname",
+      "apt-get",
+      "apt",
+      "dpkg",
+      "bc",
+      "make",
+      "cc",
+      "head",
+      "tail"
     ]
   },
   "ui": {

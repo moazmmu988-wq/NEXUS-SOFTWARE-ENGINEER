@@ -262,7 +262,7 @@ function renderMessages() {
       const meter = message.metrics ? ` · ${message.metrics.seconds}s · ${message.metrics.peak_kb}KB` : "";
       const retrieved = (message.retrieval || []).slice(0, 3)
         .map((item) => `${escapeHtml(item.title)} (${item.score})`).join(" · ");
-      trace.innerHTML = `${escapeHtml(t("trace"))}: ${escapeHtml(message.route || "-")}` +
+      trace.innerHTML = `${escapeHtml(t("trace"))}: ${escapeHtml(message.trace || message.route || "-")}` +
         (tiers.length ? ` · ${escapeHtml(t("tier"))}: <span class="tier">${escapeHtml(tiers.join(", "))}</span>` : "") +
         escapeHtml(meter) + (retrieved ? `<br>${retrieved}` : "");
       turn.appendChild(trace);
@@ -469,6 +469,7 @@ async function sendMessage() {
     placeholder.sources = data.message.sources;
     placeholder.attachments = data.message.attachments;
     placeholder.route = data.message.route;
+    placeholder.trace = data.message.trace || (data.result ? data.result.trace : null);
     placeholder.metrics = data.result ? data.result.metrics : null;
     placeholder.retrieval = data.result ? data.result.retrieval : null;
     await revealInto(placeholder, data.message.content);

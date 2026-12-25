@@ -22,9 +22,10 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 
-from . import db
+from . import config, db
 from .compose import Composer
 from .curriculum import Curriculum
+from .logging_setup import get_logger
 from .retrieval import Retriever
 from .research.engine import query_terms
 
@@ -32,6 +33,8 @@ SUMMARY_KNOW = ("ماذا تعرف", "ما الذي تعرفه", "what do you kn
                 "ما معرفتك", "what do you actually know")
 SUMMARY_LEARN = ("ماذا تعلمت", "من أين تعلمت", "من اي مصدر", "من أي مصدر",
                  "what did you learn", "where did you learn", "ما مصادرك")
+log = get_logger("answers")
+
 PROGRAMMING_KINDS = ("lesson", "dictionary", "concept", "verified-example", "user-file", "doc")
 
 ARABIC_STOP = {"ما", "هو", "هي", "في", "من", "على", "عن", "الى", "إلى", "كيف", "لماذا",
@@ -148,7 +151,33 @@ class Answerer:
         hits = self._search(question, limit=limit)
         if hits:
             return self._from_hits(question, hits)
+
+        # Nothing known locally: research the open sources, answer from what they
+        # actually say, and keep it so the next time is answered from memory.
+        researched = self._research(question, lang)
+        if researched is not None:
+            return researched
         return self._unknown(question)
+
+    def _research(self, question: str, lang: str) -> Optional[Dict]:
+        if not bool(config.get("research", "web_fallback", True)):
+            return None
+        from .research.websearch import research as run_research
+
+        try:
+            found = run_research(self.conn, question, lang=lang)
+        except Exception as exc:  # the research layer must never break answering
+            log.warning("research failed: %s", exc)
+            return None
+        if not found.get("found"):
+            return None
+        note = (f"\n\n— المصدر: بحث في {found.get('winner') or 'مصادر مفتوحة'}، "
+                f"وحُفظت المادة في قاعدة المعرفة ليتدرب عليها النموذج.")
+        reply = self._reply(found["answer"] + note, found["sources"], True, "research-web")
+        reply["research"] = {"winner": found.get("winner"), "tried": found.get("tried"),
+                             "training_rows_added": found.get("training_rows_added", 0),
+                             "stored": found.get("stored", [])}
+        return reply
 
     # -- summaries --------------------------------------------------------
     def _learned_summary(self) -> Dict:
@@ -310,6 +339,7 @@ class Answerer:
             "learned-summary": "عرض ما قُرئ ومصادره",
             "stored-summary": "عرض المعرفة المخزّنة",
             "unknown": "لا نتيجة في أي طبقة",
+            "research-web": "لم أكن أعرفها، فبحثت في مصادر مفتوحة ونقلت منها",
         }
         return {"answer": text, "sources": sources, "found": found, "route": route,
                 "trace": steps.get(route, route),
