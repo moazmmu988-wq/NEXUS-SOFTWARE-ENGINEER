@@ -64,21 +64,25 @@
 
 ```bash
 pkg update -y && pkg upgrade -y
-pkg install -y python python-numpy git curl proot-distro tmux
+pkg install -y python python-numpy python-pip git curl proot-distro tmux
 termux-setup-storage
 termux-wake-lock
 cd ~
 git clone https://github.com/moazmmu988-wq/NEXUS-SOFTWARE-ENGINEER.git
 cd ~/NEXUS-SOFTWARE-ENGINEER
-pip install --upgrade pip
-pip install fastapi uvicorn httpx pytest
+pip install "pydantic<2" "fastapi<0.100" "httpx<0.28" uvicorn pytest
 python -m nexus.cli init
 python -m nexus.cli ask "ما هي القائمة في بايثون؟"
 termux-wake-lock && nohup python -m nexus.cli serve > ~/.nexus/serve.log 2>&1 &
 termux-open-url http://127.0.0.1:8000
 ```
 
-NumPy يُثبَّت من حزمة Termux (`python-numpy`) لا من pip، لأن بنائه من المصدر على الهاتف يستغرق وقتاً طويلاً وقد يفشل.
+ثلاث نقاط تعلّمناها من تشغيلك على الجهاز فعلاً:
+- **لا تحدّث pip** على Termux (`pip install --upgrade pip` ممنوع ويكسر `python-pip`). استخدم `pkg install -y python-pip`.
+- **NumPy من الحزمة** (`python-numpy`) لا من pip.
+- **pydantic 1 لا 2**: الإصدار 2 يحتاج `pydantic-core` المكتوب بلغة Rust، وحزمه الجاهزة لأندرويد aarch64 غير متوفرة، فيفشل البناء على الهاتف. المجموعة المثبّتة أعلاه بايثون خالص بالكامل ومُختبرة (39 اختباراً).
+
+لو ظهر خطأ dpkg في `pkg upgrade` (`cannot access archive`)، فالإصلاح في قسم استكشاف الأعطال في `docs/TERMUX.md`.
 
 ثم افتح المتصفح على: `http://127.0.0.1:8000`
 

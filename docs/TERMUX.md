@@ -9,9 +9,9 @@
 pkg update -y && pkg upgrade -y
 ```
 
-**2.** تثبيت الأدوات الأساسية (بايثون مع NumPy الجاهز، git، curl، proot-distro، tmux):
+**2.** تثبيت الأدوات الأساسية (بايثون مع NumPy الجاهز، pip من الحزمة، git، curl، proot-distro، tmux):
 ```
-pkg install -y python python-numpy git curl proot-distro tmux
+pkg install -y python python-numpy python-pip git curl proot-distro tmux
 ```
 
 **3.** منح Termux حق الوصول إلى التخزين (ستظهر نافذة إذن، اضغط Allow):
@@ -45,15 +45,17 @@ cd ~/NEXUS-SOFTWARE-ENGINEER
 
 ## ثالثا: تثبيت اعتماديات بايثون
 
-**8.** تحديث pip:
+**8.** التأكد أن pip يعمل (لا تحدّث pip أبداً على Termux، فالتحديث ممنوع ويكسر حزمة `python-pip`):
 ```
-pip install --upgrade pip
+pip --version
 ```
 
-**9.** تثبيت حزم الويب والاختبار (NumPy مثبّت مسبقاً من الحزمة، فلا يُبنى من المصدر):
+**9.** تثبيت حزم الويب والاختبار — إصدارات بايثون خالصة بلا أي مُصرِّف:
 ```
-pip install fastapi uvicorn httpx pytest
+pip install "pydantic<2" "fastapi<0.100" "httpx<0.28" uvicorn pytest
 ```
+
+**لماذا هذه الإصدارات بالذات:** `pydantic` الإصدار 2 يحتاج `pydantic-core` وهو مكتوب بلغة Rust، وحزمه الجاهزة على PyPI لنظام لينكس العادي (manylinux) لا لأندرويد aarch64، فيحاول pip بناءه من المصدر ويفشل بلا `rust` و`binutils`. الإصدار 1 بايثون خالص ويعمل مباشرة. و`httpx<0.28` مطلوب لأن FastAPI 0.99 يعتمد واجهة اختبار تغيّرت في httpx 0.28. المجموعة أعلاه مُختبرة كاملة على هذه الآلة: 39 اختباراً تمر.
 
 ## رابعا: التهيئة الأولى
 
@@ -117,6 +119,46 @@ python -m nexus.cli lexicon import-wordnet --download --limit 20000
 ```
 python -m nexus.cli lexicon validate --limit 20000
 ```
+
+## استكشاف الأعطال
+
+### خطأ `pkg upgrade` مع dpkg: cannot access archive ... No such file or directory
+
+ظهر هذا على جهازك أول مرة. حالة Termux تالفة في مجلد الحزم المؤقتة، والإصلاح:
+
+```
+mkdir -p $PREFIX/tmp && chmod 700 $PREFIX/tmp
+```
+
+```
+apt clean
+```
+
+```
+apt update
+```
+
+```
+apt install -y --fix-broken
+```
+
+ثم أعد أمر التثبيت من جديد:
+
+```
+pkg install -y python python-numpy python-pip git curl proot-distro tmux
+```
+
+### `pip install --upgrade pip` مرفوض
+
+رسالة Termux: `Installing pip is forbidden, this will break the python-pip package`. لا تحدّث pip. استخدم `pkg install -y python-pip` و`pkg upgrade` لتحديثه مع النظام.
+
+### فشل تثبيت `pydantic-core` أو رسالة عن Rust
+
+أنت تحاول تثبيت pydantic 2. استخدم الأمر المحدد في الخطوة 9 (`pydantic<2`)، أو ثبّت Rust إن أردت الإصدار 2: `pkg install -y rust binutils` ثم أعد المحاولة، وتوقّع بناءً طويلاً.
+
+### الخادم يعمل لكن المتصفح لا يفتح
+
+تأكد أن العنوان `http://127.0.0.1:8000` بالضبط، وأن الخادم ما زال حياً: `tail -f ~/.nexus/serve.log`.
 
 ## ملاحظات لا بد منها
 

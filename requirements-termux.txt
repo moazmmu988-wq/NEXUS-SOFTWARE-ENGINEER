@@ -1,0 +1,7 @@
+# Termux / aarch64-android: pure-Python only, no compiler, no Rust.
+# NumPy comes from `pkg install python-numpy`, not from pip.
+pydantic<2
+fastapi<0.100
+uvicorn
+httpx<0.28
+pytest

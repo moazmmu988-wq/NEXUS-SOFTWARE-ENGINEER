@@ -7,11 +7,11 @@ echo "==> updating Termux packages"
 pkg update -y && pkg upgrade -y
 
 echo "==> installing base tools"
-pkg install -y python python-numpy git curl proot-distro tmux
+pkg install -y python python-numpy python-pip git curl proot-distro tmux
 
-echo "==> installing Python packages (NumPy comes from pkg, not a source build)"
-pip install --upgrade pip
-pip install fastapi uvicorn httpx pytest
+echo "==> installing Python packages (pure Python only; NumPy comes from pkg)"
+# pip is NOT upgraded: Termux forbids it and it breaks the python-pip package
+pip install "pydantic<2" "fastapi<0.100" "httpx<0.28" uvicorn pytest
 
 echo "==> creating the Debian lab (optional, needs ~400 MB)"
 if command -v proot-distro >/dev/null 2>&1; then
