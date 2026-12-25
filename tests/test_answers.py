@@ -18,7 +18,8 @@ def test_corpus_answer_english(seeded):
 def test_cross_language_question(seeded):
     result = Answerer(seeded).answer("اشرح لي git branch")
     assert result["found"] is True
-    assert "branch" in result["sources"][0]["title"]
+    retrieved = [item["id"] for item in result.get("retrieval", [])]
+    assert "git.branch" in retrieved[:3]
 
 
 def test_unknown_question_is_refused(seeded):

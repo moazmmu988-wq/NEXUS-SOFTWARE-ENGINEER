@@ -197,6 +197,15 @@ class Curriculum:
                     f"Explanation: {entry.get('explanation_long_en','')}\n\n"
                     f"ببساطة: {entry.get('explanation_simple','')}\n"
                     f"In plain words: {entry.get('explanation_simple_en','')}\n")
+            if entry.get("when_to_use"):
+                body += f"\nمتى تستخدمه: {entry['when_to_use']}\n"
+            if entry.get("when_not_to_use"):
+                body += f"متى لا تستخدمه: {entry['when_not_to_use']}\n"
+            if entry.get("common_mistakes"):
+                mistakes = entry["common_mistakes"]
+                if isinstance(mistakes, (list, tuple)):
+                    mistakes = "\n".join(f"- {m}" for m in mistakes)
+                body += f"\nأخطاء شائعة:\n{mistakes}\n"
             if entry.get("example"):
                 body += f"\nمثال:\n{entry['example']}\n"
             if entry.get("exercise"):

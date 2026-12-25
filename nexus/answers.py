@@ -25,6 +25,7 @@ from typing import Dict, List, Optional
 from . import db
 from .compose import Composer
 from .curriculum import Curriculum
+from .retrieval import Retriever
 from .research.engine import query_terms
 
 SUMMARY_KNOW = ("ماذا تعرف", "ما الذي تعرفه", "what do you know", "ماذا تعرف فعلا",
@@ -70,6 +71,7 @@ class CorpusIndex:
         self.curriculum = Curriculum(root)
         self._entries: List[Dict] = []
         self._stamp = 0.0
+        self._retriever: Optional[Retriever] = None
         self.refresh()
 
     def refresh(self) -> None:
@@ -81,9 +83,20 @@ class CorpusIndex:
         if stamp == self._stamp and self._entries:
             return
         self._entries = self.curriculum.entries()
+        self._retriever = Retriever(self._entries)
         self._stamp = stamp
 
+    def search(self, question: str, limit: int = 3):
+        """Ranked retrieval with scores and matched terms."""
+        self.refresh()
+        if self._retriever is None:
+            return []
+        return self._retriever.search(question, limit=limit)
+
     def lookup(self, question: str) -> Optional[Dict]:
+        ranked = self.search(question, limit=1)
+        if ranked and ranked[0].score >= 6.0:
+            return ranked[0].entry
         self.refresh()
         q = _norm(question)
         if not q:
@@ -216,6 +229,8 @@ class Answerer:
                         "body": entry.get("explanation_long", "") + "\n" + entry.get("explanation_simple", "")}],
             reference, [source])
         reply = self._reply(composition.text, [source], True, "corpus-entry")
+        ranked = self.index.search(question, limit=3)
+        reply["retrieval"] = [item.to_dict() for item in ranked]
         reply["composed_by"] = composition.origin
         reply["gate"] = composition.gate
         reply["grounding"] = composition.grounding
