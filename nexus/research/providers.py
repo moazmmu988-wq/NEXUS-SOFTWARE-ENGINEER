@@ -299,6 +299,99 @@ class GeminiProvider(Provider):
     _settings: Dict = {}
 
 
+class GeneralWebProvider(Provider):
+    """General web search across keyless backends, first usable answer wins.
+
+    Public SearXNG instances mostly disable the JSON API or put a challenge in
+    front of it, and DuckDuckGo's HTML endpoint now answers with a bot check.
+    Each backend is tried concurrently and only one that returns parseable
+    results counts; the rest are reported as unavailable rather than pretended.
+    """
+
+    key = "web"
+    name_ar = "بحث عام في الويب"
+
+    BACKENDS = (
+        ("marginalia", "https://api.marginalia.nu/public/search/{q}?count={n}"),
+        ("searx.be", "https://searx.be/search?q={q}&format=json"),
+        ("searx.inetol", "https://search.inetol.net/search?q={q}&format=json"),
+        ("searx.opnxng", "https://opnxng.com/search?q={q}&format=json"),
+        ("searx.priv", "https://priv.au/search?q={q}&format=json"),
+        ("searx.tiekoetter", "https://searx.tiekoetter.com/search?q={q}&format=json"),
+        ("searx.paulgo", "https://paulgo.io/search?q={q}&format=json"),
+    )
+
+    def _marginalia(self, payload: bytes) -> List[Dict]:
+        data = json.loads(payload.decode("utf-8", errors="replace"))
+        return [{"title": item.get("title", ""), "url": item.get("url", ""),
+                 "snippet": item.get("description", "")}
+                for item in data.get("results", []) if item.get("url")]
+
+    def _searx(self, payload: bytes) -> List[Dict]:
+        data = json.loads(payload.decode("utf-8", errors="replace"))
+        return [{"title": item.get("title", ""), "url": item.get("url", ""),
+                 "snippet": item.get("content", "")}
+                for item in data.get("results", []) if item.get("url")]
+
+    def _one(self, name: str, template: str, query: str, limit: int) -> List[Evidence]:
+        url = template.format(q=urllib.parse.quote_plus(query), n=max(3, limit))
+        payload = _get(url, timeout=8)
+        parser = self._marginalia if name == "marginalia" else self._searx
+        results: List[Evidence] = []
+        for item in parser(payload)[:limit]:
+            results.append(Evidence(title=item["title"], url=item["url"],
+                                    text=item["snippet"] or item["title"],
+                                    provider=self.key, license="web-index",
+                                    snippet=item["snippet"]))
+        return results
+
+    def probe(self, settings: Optional[Dict] = None) -> Dict:
+        """Which general-search backend actually answers, right now, one by one."""
+        report = {"provider": self.key, "backends": [], "ok": False}
+        for name, template in self.BACKENDS:
+            try:
+                found = self._one(name, template, "python list comprehension", 2)
+            except Exception as exc:
+                report["backends"].append({"backend": name, "ok": False,
+                                           "error": str(exc)[:120]})
+                continue
+            report["backends"].append({"backend": name, "ok": bool(found),
+                                       "results": len(found),
+                                       "sample": found[0].url if found else ""})
+            report["ok"] = report["ok"] or bool(found)
+        return report
+
+    def search(self, query: str, lang: str = "ar", limit: int = 3) -> List[Evidence]:
+        from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+
+        errors: List[str] = []
+        pool = ThreadPoolExecutor(max_workers=len(self.BACKENDS))
+        futures = {pool.submit(self._one, name, template, query, limit): name
+                   for name, template in self.BACKENDS}
+        pending = set(futures)
+        try:
+            while pending:
+                done, pending = wait(pending, return_when=FIRST_COMPLETED, timeout=9)
+                for future in done:
+                    name = futures[future]
+                    try:
+                        found = future.result()
+                    except Exception as exc:
+                        errors.append(f"{name}: {str(exc)[:80]}")
+                        continue
+                    if found:
+                        return found
+                if not done:
+                    break
+        finally:
+            for future in pending:
+                future.cancel()
+            pool.shutdown(wait=False)
+        if errors:
+            raise RuntimeError("; ".join(errors)[:200])
+        return []
+
+
 class MDNProvider(Provider):
     """Mozilla's own documentation search: official, keyless, no third party."""
 
@@ -323,7 +416,7 @@ class MDNProvider(Provider):
 
 
 ALL_PROVIDERS: List[Provider] = [WikipediaProvider(), StackExchangeProvider(),
-                                 MDNProvider(), GeminiProvider()]
+                                 MDNProvider(), GeneralWebProvider(), GeminiProvider()]
 
 
 def provider_by_key(key: str) -> Optional[Provider]:

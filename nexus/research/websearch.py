@@ -155,7 +155,7 @@ def _race(conn: Optional[sqlite3.Connection], question: str, lang: str, limit: i
     """
     settings = providers.settings_from_db(conn) if conn is not None else {}
     candidates = [providers.provider_by_key(key) for key in
-                  ("wikipedia", "stackexchange", "mdn", "gemini")]
+                  ("wikipedia", "stackexchange", "mdn", "web", "gemini")]
     tried: List[Dict] = []
     live = []
     for provider in candidates:
