@@ -62,6 +62,60 @@ GREETING_PREFIXES = ("اهلا", "أهلا", "هاي", "هلا", "hello", "hi ",
                      "صباح الخير", "مساء الخير", "ازيك", "إزيك", "عامل ايه", "اخبارك")
 
 
+SELF_TOPICS = {
+    "انت مين": "أنا NEXUS، مساعد برمجة شغال على تليفونك. بعرف أشرح، وأشغّل كود، وأبحث لما ما أعرفش.",
+    "مين انت": "أنا NEXUS، مساعد برمجة محلي على تليفونك.",
+    "اسمك ايه": "اسمي NEXUS.",
+    "اسمك إيه": "اسمي NEXUS.",
+    "انت كويس": "تمام، شغال. تحب نبدأ في إيه؟",
+    "انت كويس؟": "تمام، شغال. تحب نبدأ في إيه؟",
+    "اخبارك": "تمام والحمد لله. أي سؤال برمجي؟",
+    "بتعمل ايه": ("بشرح مفاهيم البرمجة، بأشغّل كود في المختبر وأرجّع الناتج الحقيقي، "
+                  "وبأبحث في مصادر مفتوحة لما ما أعرفش وأحفظ اللي ألاقيه."),
+    "بتعرف تعمل ايه": ("بشرح مفاهيم البرمجة، بأشغّل كود (بايثون، JS، C، C++، Go، شل)، "
+                       "وبأبحث في ويكيبيديا وStack Overflow وMDN لما ما أعرفش."),
+    "بنتعرف تعمل ايه": ("أهلاً. بعرف أشرح مفاهيم البرمجة، وأشغّل كود وأرجّع الناتج، "
+                        "وأبحث في مصادر مفتوحة لما ما أعرفش."),
+    "تقدر تعمل ايه": ("بشرح، وبشغّل كود، وببحث وأحفظ اللي ألاقيه عشان أفتكره بعدين."),
+    "تقدر تتعلم ايه": ("بتعلم من القواميس اللي عندي، ومن اللي بتسألني عنه، ومن مصادر مفتوحة "
+                       "زي Hugging Face وويكيبيديا وStack Overflow."),
+    "ايه اللي تقدر تتعلمه": ("بتعلم مفاهيم البرمجة وأكواد ولغات، وبحفظ اللي ببحث عنه. "
+                             "مش بتعلم حاجات زي الطقس أو الأخبار."),
+    "بتتعلم ازاي": ("من القواميس المكتوبة عندي، ومن بحثي في مصادر مفتوحة، وكل حاجة ببحثها "
+                    "بتتخزن وأتدرب عليها."),
+    "مين عملك": "اتبنيت لمستخدم واحد: صاحبي اللي على تليفونه أنا شغال.",
+}
+
+SMALL_TALK = {"تمام": "تمام. أي سؤال؟", "ماشي": "ماشي. اسأل براحتك.",
+              "اوك": "أوك. جاهز.", "أوك": "أوك. جاهز.", "حلو": "الحلو إنك بتسأل.",
+              "جميل": "جميل. تحب نكمل في إيه؟", "طيب": "طيب. اسأل."}
+
+FILLERS = ("طب", "طيب", "بقي", "بقى", "يعني", "بس", "يا", "هو", "انت", "إنت")
+
+OFF_TOPIC = {
+    "weather": ("الطقس", "الجو", "مطرة", "مطر", "حرارة", "درجة الحرارة", "weather"),
+    "news": ("الاخبار", "الأخبار", "news", "مباراة", "الدوري", "نتيجة الماتش"),
+    "money": ("سعر الدولار", "سعر الذهب", "البورصة", "price", "أسعار"),
+    "health": ("دوا", "علاج", "مرض", "دكتور", "doctor", "medicine"),
+    "food": ("اكل ايه", "مطعم", "أكلة"),
+}
+
+
+def _strip_fillers(text: str) -> str:
+    words = text.split()
+    while words and words[0] in FILLERS:
+        words.pop(0)
+    return " ".join(words).strip(" .!؟?،,")
+
+
+def off_topic(question: str) -> Optional[str]:
+    text = _norm(question)
+    for topic, needles in OFF_TOPIC.items():
+        if any(needle in text for needle in needles):
+            return topic
+    return None
+
+
 def conversational_reply(question: str) -> Optional[str]:
     """Ordinary talk is answered as talk, never sent to search."""
     text = _norm(question).strip(" .!؟?،,")
@@ -69,6 +123,17 @@ def conversational_reply(question: str) -> Optional[str]:
         return None
     if text in GREETINGS:
         return GREETINGS[text]
+    if text in SMALL_TALK:
+        return SMALL_TALK[text]
+    stripped = _strip_fillers(text)
+    if stripped in GREETINGS:
+        return GREETINGS[stripped]
+    if stripped in SMALL_TALK:
+        return SMALL_TALK[stripped]
+    for topic, reply in SELF_TOPICS.items():
+        key = _norm(topic)
+        if key and (key in text or key in stripped):
+            return reply
     words = text.split()
     if len(words) <= 4:
         for greeting in GREETING_PREFIXES:
@@ -76,6 +141,10 @@ def conversational_reply(question: str) -> Optional[str]:
                 return GREETINGS.get(greeting.strip(), GREETINGS["اهلا"])
         if any(word in text for word in THANKS_WORDS):
             return GREETINGS["شكرا"]
+    # short questions about itself, even phrased loosely
+    if len(words) <= 6 and any(marker in text for marker in
+                               ("انت", "إنت", "بتعرف", "تقدر", "بتعمل", "اسمك", "بتتعلم")):
+        return SELF_TOPICS["بتعرف تعمل ايه"]
     return None
 
 
@@ -185,6 +254,10 @@ class Answerer:
         chat = conversational_reply(question)
         if chat is not None:
             return self._reply(chat, [], True, "conversation")
+
+        topic = off_topic(question)
+        if topic is not None:
+            return self._off_topic(topic)
 
         low = _norm(question)
         if any(_norm(intent) in low for intent in SUMMARY_LEARN):
@@ -368,12 +441,29 @@ class Answerer:
         return " ".join(sentences[:2])[:600] or body[:400]
 
     # -- fallback ---------------------------------------------------------
+    UNKNOWN_LINES = (
+        "ملقيتش شرح كويس للسؤال ده، ومش هنقل لك كلام ناقص.",
+        "دورت في المنهج وفي المصادر ومالقيتش حاجة تستاهل أنقلها.",
+        "مفيش عندي إجابة موثوقة للسؤال ده لحد دلوقتي.",
+        "السؤال ده لسه مش عندي، ولو نقلت حاجة ناقصة هضللك.",
+    )
+
     def _unknown(self, question: str) -> Dict:
-        return self._reply(
-            "بحثت في المنهج وفي معرفتي المخزّنة، ثم بحثت في المصادر المفتوحة، "
-            "وملقيتش شرحاً كويساً يستحق أنقله لك. مش هخترع جواباً.\n\n"
-            "لو عندك ملف أو رابط فيه الشرح، ضعه في مجلد inbox وأنا أستلمه وأتعلمه.",
-            [], False, "unknown")
+        last = getattr(self, "_last_unknown", None)
+        choice = next((line for line in self.UNKNOWN_LINES if line != last),
+                      self.UNKNOWN_LINES[0])
+        self._last_unknown = choice
+        return self._reply(choice, [], False, "unknown")
+
+    def _off_topic(self, topic: str) -> Dict:
+        replies = {
+            "weather": "الطقس مش من تخصصي. أنا في البرمجة: أشرح مفهوم، أشغّل كود، أو أدور على إجابة وأجيب مصدرها.",
+            "news": "الأخبار مش من تخصصي. أنا في البرمجة: أشرح، أشغّل كود، وأبحث في مصادر تقنية.",
+            "money": "الأسعار مش من تخصصي. أنا في البرمجة، أقدر أساعدك في كود أو مفهوم.",
+            "health": "الحاجات الطبية مش من تخصصي. أنا في البرمجة.",
+            "food": "المطاعم مش من تخصصي. أنا في البرمجة.",
+        }
+        return self._reply(replies.get(topic, replies["weather"]), [], True, "out-of-scope")
 
     @staticmethod
     def _reply(text: str, sources: List[Dict], found: bool, route: str) -> Dict:
@@ -384,6 +474,8 @@ class Answerer:
             "learned-summary": "عرض ما قُرئ ومصادره",
             "stored-summary": "عرض المعرفة المخزّنة",
             "unknown": "لا نتيجة في أي طبقة",
+            "conversation": "كلام عادي، رديت عليه من غير بحث",
+            "out-of-scope": "خارج تخصص البرمجة",
             "research-web": "لم أكن أعرفها، فبحثت في مصادر مفتوحة ونقلت منها",
         }
         return {"answer": text, "sources": sources, "found": found, "route": route,

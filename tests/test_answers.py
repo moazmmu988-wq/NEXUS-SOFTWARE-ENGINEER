@@ -68,3 +68,34 @@ def test_unknown_never_tells_him_to_run_a_command(seeded, monkeypatch):
     assert result["route"] == "unknown"
     assert "python -m nexus" not in result["answer"]
     assert "شغّل" not in result["answer"]
+
+
+def test_his_four_messages_no_longer_share_one_answer(seeded):
+    from nexus.answers import Answerer
+    answerer = Answerer(seeded)
+    questions = ["بنتعرف تعمل ايه", "طب انت كويس", "طب ايه اللي تقدر تتعلمه",
+                 "الطقس النهارده ايه"]
+    answers = [answerer.answer(q)["answer"] for q in questions]
+    assert len(set(answers)) == len(questions), "these must not be one repeated paragraph"
+    for answer, question in zip(answers, questions):
+        assert "بحثت في المصادر المفتوحة" not in answer
+        assert len(answer) < 400, question
+    routes = [answerer.answer(q)["route"] for q in questions]
+    assert routes[0] == "conversation"
+    assert routes[1] == "conversation"
+    assert routes[2] == "conversation"
+    assert routes[3] == "out-of-scope"
+
+
+def test_unknown_lines_never_repeat_back_to_back(seeded, monkeypatch):
+    import nexus.config as config
+    original = config.get
+    monkeypatch.setattr(config, "get", lambda section, key, default=None:
+                        False if (section == "research" and key == "web_fallback")
+                        else original(section, key, default))
+    from nexus.answers import Answerer
+    answerer = Answerer(seeded)
+    first = answerer.answer("اكتب لي قصيدة عن القمر")["answer"]
+    second = answerer.answer("اكتب لي قصيدة عن القمر")["answer"]
+    assert first != second
+    assert len(first) < 160
