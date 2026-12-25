@@ -683,7 +683,7 @@ if (ingestStep) ingestStep.addEventListener("click", async () => {
   if (msg) {
     msg.hidden = false;
     msg.className = "ingest-msg " + (result.pulled ? "ok" : "bad");
-    msg.textContent = result.pulled ? `اتسحب ${result.pulled} صف واتخزن ${result.chunks} مقطوعة.`
+    msg.textContent = result.pulled ? `اتسحب ${result.pulled} صف واتخزن ${result.chunks} مقاطع.`
                                     : (result.reason_ar || "مفيش نتيجة");
   }
   loadIngest();
@@ -697,7 +697,7 @@ if (ingestAmount) ingestAmount.addEventListener("click", async () => {
     msg.hidden = false;
     msg.className = "ingest-msg " + (result.pulled ? "ok" : "bad");
     msg.textContent = result.pulled
-      ? `اتسحب ${result.pulled} صف واتخزن ${result.chunks} مقطوعة.`
+      ? `اتسحب ${result.pulled} صف واتخزن ${result.chunks} مقاطع.`
       : (result.reason_ar || "مفيش نتيجة");
   }
   loadIngest();
@@ -857,15 +857,21 @@ async function loadIngest() {
       `فاضل ${Math.max(0, cap - totals.mb).toFixed(1)} MB (${gb(Math.max(0, cap - totals.mb))}) · ` +
       `على الجهاز ${gb(budget.free_mb || 0)}` +
       (budget.df_free_mb != null ? ` (df: ${gb(budget.df_free_mb)})` : "") +
-      ` · ${totals.rows} صف · ${totals.chunks} مقطوعة`;
+      ` · ${totals.rows} صف · ${totals.chunks} مقاطع`;
   }
   if ($("ingest-phase")) {
     const phase = data.phase || {};
     $("ingest-phase").textContent = `${phase.phase || "متوقف"}${phase.detail ? " · " + phase.detail : ""}`;
     $("ingest-phase").className = "ingest-phase" + (data.worker_alive ? " live" : "");
   }
+  if ($("ingest-fetch")) {
+    const fetchInfo = data.last_fetch || {};
+    $("ingest-fetch").textContent = fetchInfo.url
+      ? `آخر طلب لـ Hugging Face: ${fetchInfo.status} · ${(fetchInfo.bytes / 1024).toFixed(1)} KB · ${fetchInfo.ms} ms · ${fetchInfo.at}\n${fetchInfo.url}`
+      : "لسه مفيش طلب اتبعت لـ Hugging Face.";
+  }
   const jobs = (data.jobs || []).map((job) =>
-    `${job.source_key}: ${job.rows_done} صف · ${job.chunks_done} مقطوعة · ${(job.bytes_done / 1024 / 1024).toFixed(1)} MB · ${job.status}`).join("<br>");
+    `${job.source_key}: ${job.rows_done} صف · ${job.chunks_done} مقاطع · ${(job.bytes_done / 1024 / 1024).toFixed(1)} MB · ${job.status}`).join("<br>");
   box.innerHTML = (budget.within_budget ? "" :
       `<strong>وصل للحد ${gb(cap)} — وقف لحد ما تفضى مساحة.</strong><br>`) +
     (jobs || "لسه مبدأش.") + (data.worker_alive ? "<br>العامل شغال في السيرفر — مش في الصفحة." : "");

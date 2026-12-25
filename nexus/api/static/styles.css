@@ -388,3 +388,8 @@ button.danger { color: var(--bad); border-color: var(--bad); }
 
 
 .build-badge { display: block; font-size: .72rem; color: var(--muted); text-align: center; }
+
+
+/* the exact HTTP exchange with Hugging Face, shown instead of assumed */
+.ingest-fetch { margin-top: 8px; font-family: var(--mono); font-size: .72rem;
+  color: var(--muted); white-space: pre-wrap; word-break: break-all; }

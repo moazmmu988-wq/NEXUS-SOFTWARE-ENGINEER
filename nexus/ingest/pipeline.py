@@ -78,10 +78,27 @@ def ensure_tables(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+LAST_FETCH: Dict = {}
+
+
 def _get(url: str, timeout: int = 25) -> bytes:
+    """One HTTP call, with its request, status and a sample recorded for the panel."""
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return response.read(2_000_000)
+    started = time.time()
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            payload = response.read(2_000_000)
+            LAST_FETCH.update({"url": url, "status": response.status,
+                               "bytes": len(payload),
+                               "ms": int((time.time() - started) * 1000),
+                               "sample": payload[:120].decode("utf-8", errors="replace"),
+                               "at": time.strftime("%H:%M:%S")})
+            return payload
+    except Exception as exc:
+        LAST_FETCH.update({"url": url, "status": getattr(exc, "code", 0), "bytes": 0,
+                           "ms": int((time.time() - started) * 1000),
+                           "sample": str(exc)[:120], "at": time.strftime("%H:%M:%S")})
+        raise
 
 
 def discover_splits(dataset: str) -> List[Dict]:
@@ -155,9 +172,7 @@ def budget_state(conn: sqlite3.Connection) -> Dict:
             "df_free_mb": df_free_mb,
             "free_gb": round(free_mb / 1024, 2), "budget_gb": round(budget_mb / 1024, 2),
             "measured_path": usage.get("measured_path", ""),
-            "within_budget": used_mb < budget_mb,
-            "can_start": free_mb >= budget_mb,
-            "shortfall_mb": round(max(0, budget_mb - free_mb), 1)}
+            "within_budget": used_mb < budget_mb}
 
 
 def start(conn: sqlite3.Connection, source_key: Optional[str] = None) -> Dict:
@@ -199,6 +214,7 @@ def status(conn: sqlite3.Connection) -> Dict:
               "chunks": sum(r["chunks_done"] for r in rows),
               "mb": round(sum(r["bytes_done"] for r in rows) / 1024 / 1024, 2)}
     return {"jobs": rows, "budget": state, "phase": dict(_phase), "totals": totals,
+            "last_fetch": dict(LAST_FETCH),
             "worker_alive": bool(_thread and _thread.is_alive()),
             "running": any(r["status"] == "running" for r in rows),
             "sources": DEFAULT_SOURCES,
@@ -291,7 +307,11 @@ def step(conn: sqlite3.Connection, source_key: Optional[str] = None,
         report["pulled"] += len(rows)
         report["chunks"] += added
     if not report["pulled"]:
-        _set_phase(PHASE_DONE, "خلصت المصادر المتاحة")
+        errors = [entry for entry in report["sources"] if entry.get("error")]
+        if errors:
+            _set_phase(PHASE_IDLE, f"الطلب فشل: {errors[0]['error'][:60]}")
+        else:
+            _set_phase(PHASE_IDLE, "مفيش صفوف جديدة في الدفعة دي")
     return report
 
 

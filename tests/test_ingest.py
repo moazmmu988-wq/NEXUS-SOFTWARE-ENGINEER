@@ -123,6 +123,6 @@ def test_phone_shaped_disk_uses_the_data_partition(seeded, monkeypatch):
     measured = health.disk_usage()
     assert measured["free"] >= big, "must measure the large data partition"
     state = pipeline.budget_state(seeded)
-    assert state["can_start"] is True
     assert state["free_gb"] > 100
-    assert state["shortfall_mb"] == 0
+    assert "can_start" not in state, "no prediction may gate the work"
+    assert pipeline.start(seeded)["started"] is True
