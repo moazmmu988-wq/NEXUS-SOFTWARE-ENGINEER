@@ -447,6 +447,16 @@ def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = 
         rows = conn.execute("SELECT * FROM projects ORDER BY id DESC LIMIT 20").fetchall()
         return {"projects": [dict(row) for row in rows]}
 
+    @app.get("/api/health")
+    def health_report() -> Dict[str, Any]:
+        from ..health import report as health_report_fn
+        return health_report_fn(conn)
+
+    @app.get("/api/lint")
+    def lint_corpus(run_examples: bool = False) -> Dict[str, Any]:
+        from ..lint import lint as lint_fn
+        return lint_fn(run_examples=run_examples)
+
     @app.get("/api/targets")
     def targets() -> Dict[str, Any]:
         from ..targets import TARGETS

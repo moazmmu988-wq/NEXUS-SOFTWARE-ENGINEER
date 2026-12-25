@@ -228,8 +228,12 @@ function renderMessages() {
       const trace = document.createElement("div");
       trace.className = "trace";
       const tiers = [...new Set((message.sources || []).map((s) => s.tier).filter(Boolean))];
+      const meter = message.metrics ? ` · ${message.metrics.seconds}s · ${message.metrics.peak_kb}KB` : "";
+      const retrieved = (message.retrieval || []).slice(0, 3)
+        .map((item) => `${escapeHtml(item.title)} (${item.score})`).join(" · ");
       trace.innerHTML = `${escapeHtml(t("trace"))}: ${escapeHtml(message.route || "-")}` +
-        (tiers.length ? ` · ${escapeHtml(t("tier"))}: <span class="tier">${escapeHtml(tiers.join(", "))}</span>` : "");
+        (tiers.length ? ` · ${escapeHtml(t("tier"))}: <span class="tier">${escapeHtml(tiers.join(", "))}</span>` : "") +
+        escapeHtml(meter) + (retrieved ? `<br>${retrieved}` : "");
       turn.appendChild(trace);
     }
     if (message.attachments && message.attachments.length) {
@@ -326,6 +330,8 @@ async function sendMessage() {
     placeholder.sources = data.message.sources;
     placeholder.attachments = data.message.attachments;
     placeholder.route = data.message.route;
+    placeholder.metrics = data.result ? data.result.metrics : null;
+    placeholder.retrieval = data.result ? data.result.retrieval : null;
     await revealInto(placeholder, data.message.content);
     renderMessages();
   }

@@ -114,3 +114,24 @@ def test_file_content_viewer(seeded, tmp_path):
     binary_path.write_bytes(b"\x00\x01\xff\xfe")
     # outside the data dir is refused, the same guard as /api/files
     assert client.get("/api/file-content", params={"path": str(binary_path)}).status_code == 403
+
+
+def test_health_and_lint_endpoints(seeded):
+    client = TestClient(create_app(seeded))
+    health = client.get("/api/health").json()
+    assert health["knowledge"]["items"] > 0
+    assert health["integrity"]["knowledge"] == "ok"
+    assert "warnings" in health
+    lint = client.get("/api/lint").json()
+    assert lint["entries"] > 100
+    assert "by_kind" in lint
+
+
+def test_answer_carries_a_load_meter(seeded):
+    from nexus.runtime import NexusRuntime
+    runtime = NexusRuntime(seeded)
+    runtime.start()
+    result = runtime.ask("ما هي القائمة في بايثون؟")
+    assert result["metrics"]["seconds"] >= 0
+    assert result["metrics"]["peak_kb"] > 0
+    assert result["retrieval"]

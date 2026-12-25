@@ -176,6 +176,14 @@ def cmd_lexicon(args) -> int:
         key = "wordnet-en" if args.action == "import-wordnet" else "omw-ar"
         target = Path(args.file).expanduser() if args.file else Path.home() / "nexus-downloads" / (
             "english-wordnet-2025.xml.gz" if key == "wordnet-en" else "omw-ar.xml.gz")
+        from .health import import_guard
+        if target.exists():
+            guard = import_guard(conn, target, rows_expected=args.limit)
+            if not guard["allowed"] and not args.force:
+                print(f"مرفوض: {guard['reason']} (الملف {guard['file_mb']}MB، "
+                      f"المتوقع {guard['projected_mb']}MB، المتاح {guard['free_mb']}MB). "
+                      "استخدم --force للتجاوز.")
+                return 3
         if args.download and not target.exists():
             print(f"downloading {SOURCES[key]['url']} -> {target} ({SOURCES[key]['size_note']})")
             importer.download(key, target)
@@ -292,6 +300,22 @@ def cmd_git(args) -> int:
     return 0
 
 
+def cmd_health(args) -> int:
+    from .health import report
+
+    conn = db.init()
+    _print_json(report(conn))
+    return 0
+
+
+def cmd_lint(args) -> int:
+    from .lint import lint
+
+    result = lint(run_examples=not args.no_examples)
+    _print_json(result)
+    return 0 if result["clean"] else 1
+
+
 def cmd_tokens(args) -> int:
     import subprocess
     script = Path(__file__).resolve().parent.parent / "scripts" / "tokenizer_report.py"
@@ -341,6 +365,7 @@ def build_parser() -> argparse.ArgumentParser:
     lexicon.add_argument("--file", default=None)
     lexicon.add_argument("--download", action="store_true")
     lexicon.add_argument("--limit", type=int, default=None)
+    lexicon.add_argument("--force", action="store_true")
     lexicon.set_defaults(func=cmd_lexicon)
 
     inbox = sub.add_parser("inbox", help="ingest files dropped in the inbox folder")
@@ -380,6 +405,12 @@ def build_parser() -> argparse.ArgumentParser:
     git.add_argument("--code", default="")
     git.add_argument("--remote", default="")
     git.set_defaults(func=cmd_git)
+
+    sub.add_parser("health", help="one report: databases, indices, disk, numpy, model").set_defaults(func=cmd_health)
+
+    lint = sub.add_parser("lint", help="check the dictionaries for broken examples and gaps")
+    lint.add_argument("--no-examples", action="store_true")
+    lint.set_defaults(func=cmd_lint)
 
     sub.add_parser("tokens", help="measure tokenizer behaviour on Arabic and English").set_defaults(func=cmd_tokens)
     return parser

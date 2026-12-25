@@ -136,7 +136,15 @@ class NexusRuntime:
 
     # -- questions --------------------------------------------------------
     def ask(self, question: str, lang: str = "ar") -> Dict:
+        import time as _time
+        import tracemalloc
+        started = _time.perf_counter()
+        tracemalloc.start()
         result = self.answerer.answer(question, lang=lang)
+        _current, peak = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+        result["metrics"] = {"seconds": round(_time.perf_counter() - started, 3),
+                             "peak_kb": round(peak / 1024, 1)}
         result["retrieved"] = [
             {"n": source.get("n"), "title": source.get("title"),
              "kind": source.get("kind"), "tier": source.get("tier"),
