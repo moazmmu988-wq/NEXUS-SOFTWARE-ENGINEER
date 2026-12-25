@@ -16,6 +16,7 @@ How it behaves, and why:
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sqlite3
 import threading
@@ -23,16 +24,20 @@ import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
+import urllib.error
 from typing import Dict, List, Optional
 
 from .. import config, db
 from ..knowledge_store import KnowledgeStore
 
 USER_AGENT = "NexusSoftwareEngineer/1.0 (+local ingest)"
+log = logging.getLogger("nexus.ingest")
 ROWS_API = "https://datasets-server.huggingface.co/rows"
 SPLITS_API = "https://datasets-server.huggingface.co/splits"
 DEFAULT_BUDGET_MB = 4096
 CHUNK_CHARS = 900
+MAX_CHUNKS_PER_STEP = 400
+MAX_CHUNKS_PER_ROW = 25
 
 # Programming first: code and programming text before general prose.
 DEFAULT_SOURCES: List[Dict] = [
@@ -79,12 +84,25 @@ def ensure_tables(conn: sqlite3.Connection) -> None:
 
 
 LAST_FETCH: Dict = {}
+MIN_REQUEST_INTERVAL = 1.5          # seconds between calls: HF rate-limits bursts
+MAX_RETRIES = 5
+_rate_lock = threading.Lock()
+_last_request_at = [0.0]
+
+
+def _respect_rate_limit() -> None:
+    with _rate_lock:
+        wait_for = MIN_REQUEST_INTERVAL - (time.time() - _last_request_at[0])
+        if wait_for > 0:
+            time.sleep(wait_for)
+        _last_request_at[0] = time.time()
 
 
 def _get(url: str, timeout: int = 25) -> bytes:
     """One HTTP call, with its request, status and a sample recorded for the panel."""
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     started = time.time()
+    _respect_rate_limit()
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             payload = response.read(2_000_000)
@@ -94,11 +112,42 @@ def _get(url: str, timeout: int = 25) -> bytes:
                                "sample": payload[:120].decode("utf-8", errors="replace"),
                                "at": time.strftime("%H:%M:%S")})
             return payload
+    except urllib.error.HTTPError as exc:
+        retry_after = exc.headers.get("Retry-After") if exc.headers else None
+        LAST_FETCH.update({"url": url, "status": exc.code, "bytes": 0,
+                           "ms": int((time.time() - started) * 1000),
+                           "sample": str(exc)[:120], "retry_after": retry_after,
+                           "at": time.strftime("%H:%M:%S")})
+        raise
     except Exception as exc:
-        LAST_FETCH.update({"url": url, "status": getattr(exc, "code", 0), "bytes": 0,
+        LAST_FETCH.update({"url": url, "status": 0, "bytes": 0,
                            "ms": int((time.time() - started) * 1000),
                            "sample": str(exc)[:120], "at": time.strftime("%H:%M:%S")})
         raise
+
+
+def _get_with_retry(url: str, timeout: int = 25) -> bytes:
+    """Retry a rate-limited call instead of killing the job on the first 429."""
+    delay = 3.0
+    for attempt in range(1, MAX_RETRIES + 1):
+        try:
+            return _get(url, timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (429, 500, 502, 503, 504):
+                raise
+            retry_after = exc.headers.get("Retry-After") if exc.headers else None
+            wait_for = float(retry_after) if (retry_after or "").strip().isdigit() else delay
+            _set_phase(PHASE_IDLE, f"المصدر طلب انتظار ({exc.code}) — محاولة {attempt}/{MAX_RETRIES}")
+            if attempt == MAX_RETRIES:
+                raise
+            time.sleep(min(wait_for, 60))
+            delay = min(delay * 2, 60)
+        except Exception:
+            if attempt == MAX_RETRIES:
+                raise
+            time.sleep(delay)
+            delay = min(delay * 2, 60)
+    raise RuntimeError("unreachable")
 
 
 def discover_splits(dataset: str) -> List[Dict]:
@@ -119,7 +168,7 @@ def fetch_rows(dataset: str, config_name: str, split_name: str, offset: int,
         want = min(MAX_ROWS_PER_REQUEST, length - len(collected))
         query = urllib.parse.urlencode({"dataset": dataset, "config": config_name,
                                         "split": split_name, "offset": cursor, "length": want})
-        payload = json.loads(_get(f"{ROWS_API}?{query}").decode())
+        payload = json.loads(_get_with_retry(f"{ROWS_API}?{query}").decode())
         rows = payload.get("rows", [])
         if not rows:
             break
@@ -242,7 +291,7 @@ def step(conn: sqlite3.Connection, source_key: Optional[str] = None,
         if not started.get("started"):
             return {"pulled": 0, "reason_ar": started.get("reason_ar", "")}
     jobs = conn.execute(
-        "SELECT * FROM ingest_jobs WHERE status IN ('running','idle')" +
+        "SELECT * FROM ingest_jobs WHERE status IN ('running','idle','waiting')" +
         (" AND source_key=?" if source_key else "") +
         " ORDER BY source_key", ((source_key,) if source_key else ())).fetchall()
     if not jobs:
@@ -260,10 +309,15 @@ def step(conn: sqlite3.Connection, source_key: Optional[str] = None,
                                  job["offset_rows"], rows_per_step)
             _set_phase(PHASE_PULL, f"{len(payload.get('rows', []))} صف من {source['name']}")
         except Exception as exc:
-            conn.execute("UPDATE ingest_jobs SET status='error', last_error=?, updated_at=? "
-                         "WHERE source_key=?", (str(exc)[:300], db.now(), job["source_key"]))
+            code = getattr(exc, "code", 0)
+            waiting = code in (429, 500, 502, 503, 504)
+            conn.execute("UPDATE ingest_jobs SET status=?, last_error=?, updated_at=? "
+                         "WHERE source_key=?",
+                         ("waiting" if waiting else "error", str(exc)[:300], db.now(),
+                          job["source_key"]))
             conn.commit()
-            report["sources"].append({"source": job["source_key"], "error": str(exc)[:160]})
+            report["sources"].append({"source": job["source_key"], "error": str(exc)[:160],
+                                      "waiting": waiting})
             continue
         rows = payload.get("rows", [])
         _set_phase(PHASE_LEARN, f"{len(rows)} صف")
@@ -272,7 +326,9 @@ def step(conn: sqlite3.Connection, source_key: Optional[str] = None,
             record = row.get("row", {})
             text = record.get(source["text_field"]) or " ".join(
                 str(value) for value in record.values() if isinstance(value, str))
-            for chunk in _chunks(text):
+            for chunk in _chunks(text)[:MAX_CHUNKS_PER_ROW]:
+                if len(batch) >= MAX_CHUNKS_PER_STEP:
+                    break
                 batch.append({"title": f"{source['key']} · صف {row.get('row_idx', job['offset_rows'])}",
                               "content": chunk, "kind": "ingested", "source_name": "Hugging Face",
                               "license": source["license"],
@@ -315,8 +371,8 @@ def step(conn: sqlite3.Connection, source_key: Optional[str] = None,
     return report
 
 
-def run_forever(conn: sqlite3.Connection, interval_seconds: int = 3,
-                rows_per_step: int = 120, max_seconds_per_cycle: int = 45) -> None:
+def run_forever(conn: sqlite3.Connection, interval_seconds: int = 4,
+                rows_per_step: int = 40, max_seconds_per_cycle: int = 45) -> None:
     """Background loop owned by the server, not by a browser tab.
 
     Each cycle keeps pulling until it has spent its time slice or hit the disk
@@ -326,7 +382,13 @@ def run_forever(conn: sqlite3.Connection, interval_seconds: int = 3,
         started = time.time()
         pulled_this_cycle = 0
         while not _stop.is_set() and (time.time() - started) < max_seconds_per_cycle:
-            result = step(conn, rows_per_step=rows_per_step)
+            try:
+                result = step(conn, rows_per_step=rows_per_step)
+            except Exception as exc:      # the worker must outlive any one failure
+                _set_phase(PHASE_IDLE, f"خطأ: {str(exc)[:60]}")
+                log.warning("ingest step failed: %s", exc)
+                time.sleep(5)
+                break
             if result.get("stopped") == "budget":
                 _set_phase(PHASE_IDLE, "وصل للحد، مستني مساحة")
                 break
@@ -344,6 +406,14 @@ def worker_alive() -> bool:
     return bool(_thread and _thread.is_alive())
 
 
+def _worker_entry(conn: sqlite3.Connection, interval_seconds: int) -> None:
+    try:
+        run_forever(conn, interval_seconds=interval_seconds)
+    except BaseException as exc:          # never let a worker take the server down
+        log.error("ingest worker stopped: %s", exc)
+        _set_phase(PHASE_IDLE, "العامل وقف بسبب خطأ")
+
+
 def start_background(conn: sqlite3.Connection, interval_seconds: int = 3) -> Dict:
     global _thread
     started = start(conn)
@@ -351,7 +421,7 @@ def start_background(conn: sqlite3.Connection, interval_seconds: int = 3) -> Dic
         return started
     if _thread and _thread.is_alive():
         return {"started": True, "already_running": True}
-    _thread = threading.Thread(target=run_forever, args=(conn, interval_seconds),
+    _thread = threading.Thread(target=_worker_entry, args=(conn, interval_seconds),
                                daemon=True, name="nexus-ingest")
     _thread.start()
     return {"started": True, "background": True}

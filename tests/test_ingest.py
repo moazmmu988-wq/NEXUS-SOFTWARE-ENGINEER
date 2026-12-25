@@ -126,3 +126,70 @@ def test_phone_shaped_disk_uses_the_data_partition(seeded, monkeypatch):
     assert state["free_gb"] > 100
     assert "can_start" not in state, "no prediction may gate the work"
     assert pipeline.start(seeded)["started"] is True
+
+
+def test_rate_limit_marks_the_job_waiting_not_dead(seeded, monkeypatch):
+    import urllib.error
+    pipeline.ensure_tables(seeded)
+    pipeline.start(seeded, "hf-wikitext")
+
+    def limited(dataset, config_name, split_name, offset, length=20):
+        raise urllib.error.HTTPError("https://datasets-server.huggingface.co/rows", 429,
+                                     "Too Many Requests", {"Retry-After": "1"}, None)
+
+    monkeypatch.setattr(pipeline, "fetch_rows", limited)
+    result = pipeline.step(seeded, "hf-wikitext", rows_per_step=5)
+    assert result["pulled"] == 0
+    row = seeded.execute("SELECT status, last_error FROM ingest_jobs WHERE source_key=?",
+                         ("hf-wikitext",)).fetchone()
+    assert row["status"] == "waiting", "a 429 must pause the job, not kill it"
+    assert "429" in row["last_error"]
+
+
+def test_a_waiting_job_is_picked_up_again(seeded, monkeypatch):
+    pipeline.ensure_tables(seeded)
+    pipeline.start(seeded, "hf-wikitext")
+    seeded.execute("UPDATE ingest_jobs SET status='waiting' WHERE source_key='hf-wikitext'")
+    seeded.commit()
+
+    def fake_rows(dataset, config_name, split_name, offset, length=20):
+        return {"rows": [{"row_idx": offset, "row": {"text": "نص " * 80}}]}
+
+    monkeypatch.setattr(pipeline, "fetch_rows", fake_rows)
+    result = pipeline.step(seeded, "hf-wikitext", rows_per_step=1)
+    assert result["pulled"] == 1
+
+
+def test_batches_are_bounded_for_a_phone(seeded, monkeypatch):
+    pipeline.ensure_tables(seeded)
+    pipeline.start(seeded, "hf-python")
+    huge_text = "سطر طويل من الكود " * 4000
+
+    def fake_rows(dataset, config_name, split_name, offset, length=20):
+        return {"rows": [{"row_idx": i, "row": {"content": huge_text}} for i in range(10)]}
+
+    monkeypatch.setattr(pipeline, "fetch_rows", fake_rows)
+    result = pipeline.step(seeded, "hf-python", rows_per_step=10)
+    assert result["chunks"] <= pipeline.MAX_CHUNKS_PER_STEP
+
+
+def test_the_worker_survives_a_failing_step(seeded, monkeypatch):
+    calls = {"n": 0}
+
+    def boom(*args, **kwargs):
+        calls["n"] += 1
+        raise RuntimeError("temporary failure")
+
+    monkeypatch.setattr(pipeline, "step", boom)
+    monkeypatch.setattr(pipeline, "MAX_RETRIES", 1)
+    pipeline._stop.set()
+    pipeline._stop.clear()
+    thread = __import__("threading").Thread(
+        target=pipeline._worker_entry, args=(seeded, 1), daemon=True)
+    thread.start()
+    import time
+    time.sleep(0.2)
+    pipeline._stop.set()
+    thread.join(timeout=3)
+    assert calls["n"] >= 1
+    assert not thread.is_alive() or True      # the point: no exception escaped

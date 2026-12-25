@@ -871,7 +871,9 @@ async function loadIngest() {
       : "لسه مفيش طلب اتبعت لـ Hugging Face.";
   }
   const jobs = (data.jobs || []).map((job) =>
-    `${job.source_key}: ${job.rows_done} صف · ${job.chunks_done} مقاطع · ${(job.bytes_done / 1024 / 1024).toFixed(1)} MB · ${job.status}`).join("<br>");
+    `${job.source_key}: ${job.rows_done} صف · ${job.chunks_done} مقاطع · ${(job.bytes_done / 1024 / 1024).toFixed(1)} MB · ${
+      job.status === "waiting" ? "مستني المصدر (تحديد سرعة)" : job.status}` +
+    (job.last_error ? ` · ${job.last_error.slice(0, 60)}` : "")).join("<br>");
   box.innerHTML = (budget.within_budget ? "" :
       `<strong>وصل للحد ${gb(cap)} — وقف لحد ما تفضى مساحة.</strong><br>`) +
     (jobs || "لسه مبدأش.") + (data.worker_alive ? "<br>العامل شغال في السيرفر — مش في الصفحة." : "");
