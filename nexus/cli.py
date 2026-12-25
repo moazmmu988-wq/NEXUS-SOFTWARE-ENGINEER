@@ -252,6 +252,14 @@ def cmd_project(args) -> int:
     return 0
 
 
+def cmd_process(args) -> int:
+    from .health import activity_now
+
+    conn = db.init()
+    _print_json(activity_now(conn))
+    return 0
+
+
 def cmd_ingest(args) -> int:
     from .ingest import pipeline
 
@@ -457,6 +465,8 @@ def build_parser() -> argparse.ArgumentParser:
     lab = sub.add_parser("lab", help="run an allowlisted command in the sandbox")
     lab.add_argument("command", nargs="+")
     lab.set_defaults(func=cmd_lab)
+
+    sub.add_parser("process", help="what is running right now, with CPU and memory").set_defaults(func=cmd_process)
 
     ingest = sub.add_parser("ingest", help="progressive ingestion from Hugging Face")
     ingest.add_argument("--status", action="store_true")

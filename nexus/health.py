@@ -5,6 +5,7 @@ paste into a bug report. Every line comes from a real check.
 """
 from __future__ import annotations
 
+import os
 import shutil
 import sqlite3
 from pathlib import Path
@@ -37,6 +38,55 @@ def numpy_state() -> Dict:
     except Exception as exc:
         return {"available": False, "error": str(exc)[:200],
                 "fix": "pkg upgrade -y && pkg reinstall python-numpy"}
+
+
+def process_state() -> Dict:
+    """What this process is doing right now, with real CPU and memory numbers."""
+    import time as _time
+
+    def sample() -> tuple:
+        fields = Path("/proc/self/stat").read_text().split()
+        return int(fields[13]) + int(fields[14]), int(fields[23]) * 4096
+
+    cpu_before, _ = sample()
+    started = _time.time()
+    _time.sleep(0.4)
+    cpu_after, rss_bytes = sample()
+    elapsed = max(0.001, _time.time() - started)
+    ticks = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+    cpu_percent = round(((cpu_after - cpu_before) / ticks) / elapsed * 100, 1)
+    threads = 0
+    try:
+        threads = len(os.listdir("/proc/self/task"))
+    except OSError:
+        pass
+    return {"pid": os.getpid(), "cpu_percent": cpu_percent,
+            "rss_mb": round(rss_bytes / 1024 / 1024, 1), "threads": threads,
+            "sampled_seconds": round(elapsed, 2)}
+
+
+def activity_now(conn: sqlite3.Connection) -> Dict:
+    """The honest answer to 'what is it spending the CPU on right now?'"""
+    from .activity import snapshot
+    from .ingest import pipeline as ingest_pipeline
+
+    state = process_state()
+    activity = snapshot("ar")
+    try:
+        training_rows = conn.execute(
+            "SELECT COUNT(*) FROM training_runs WHERE status='running'").fetchone()[0]
+    except sqlite3.Error:
+        training_rows = 0
+    return {
+        "process": state,
+        "activities": activity["activities"],
+        "busy": activity["busy"] or bool(training_rows),
+        "training_runs_running": training_rows,
+        "ingest": {"worker_alive": ingest_pipeline.worker_alive(),
+                   "phase": ingest_pipeline.status(conn)["phase"]},
+        "idle_note_ar": ("لو مفيش نشاط مكتوب فوق، فمفيش حاجة شغالة غير السيرفر مستني — "
+                         "استهلاكه لازم يكون قريب من صفر."),
+    }
 
 
 def report(conn: sqlite3.Connection) -> Dict:

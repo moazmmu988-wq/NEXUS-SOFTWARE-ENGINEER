@@ -362,3 +362,11 @@ button.danger { color: var(--bad); border-color: var(--bad); }
 #ingest-numbers { margin-top: 6px; color: var(--muted); }
 .ingest-phase { margin-top: 4px; font-size: .9rem; color: var(--muted); }
 .ingest-phase.live { color: var(--accent); font-weight: 600; }
+
+
+/* what the process is doing right now */
+.process-panel { border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+  background: var(--bg-elevated); margin-bottom: 14px; }
+.process-numbers { display: flex; gap: 18px; flex-wrap: wrap; font-size: .95rem; }
+.process-numbers strong { font-size: 1.15rem; color: var(--accent); }
+#process-activity { margin-top: 8px; }

@@ -116,6 +116,7 @@
         <input id="train-steps" type="number" value="200" min="10">
         <label class="inline"><input id="train-resume" type="checkbox"> <span data-i18n="resume">استكمال من آخر نقطة</span></label>
         <button id="train-btn" data-i18n="start_training">ابدأ التدريب</button>
+        <button id="train-stop" class="ghost">وقف التدريب</button>
       </div>
       <p class="muted small" data-i18n="training_note">التدريب يقرأ الطبقة المخزّنة فقط. قراءة الملفات ليست تدريباً.</p>
       <div id="train-result" class="muted small"></div>
@@ -216,6 +217,10 @@
     </section>
 
     <section id="view-status" class="view">
+      <div id="process-panel" class="process-panel">
+        <div id="process-numbers" class="process-numbers"></div>
+        <div id="process-activity" class="muted small"></div>
+      </div>
       <pre id="status-json"></pre>
     </section>
   </main>

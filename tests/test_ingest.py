@@ -55,3 +55,28 @@ def test_chunks_are_readable_sizes():
     text = "\n".join(["فقرة فيها كلام كثير " * 12 for _ in range(6)])
     chunks = pipeline._chunks(text)
     assert chunks and all(120 <= len(chunk) <= pipeline.CHUNK_CHARS + 200 for chunk in chunks)
+
+
+def test_process_state_reports_real_numbers():
+    from nexus.health import activity_now, process_state
+    state = process_state()
+    assert state["pid"] > 0
+    assert state["cpu_percent"] >= 0
+    assert state["rss_mb"] > 1
+    assert state["threads"] >= 1
+
+
+def test_activity_now_says_idle_when_nothing_runs(seeded):
+    from nexus.health import activity_now
+    report = activity_now(seeded)
+    assert report["busy"] is False
+    assert report["activities"] == []
+    assert "السيرفر" in report["idle_note_ar"]
+
+
+def test_training_stop_is_a_flag_not_a_kill():
+    from nexus.training.engine import STOP_TRAINING
+    STOP_TRAINING.set()
+    assert STOP_TRAINING.is_set()
+    STOP_TRAINING.clear()
+    assert not STOP_TRAINING.is_set()

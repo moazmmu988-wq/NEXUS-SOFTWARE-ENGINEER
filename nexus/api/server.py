@@ -671,6 +671,17 @@ def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = 
                 "data_dir": str(data_dir),
                 "total_mb": round(sum(sizes.values()) / 1024 / 1024, 2)}
 
+    @app.get("/api/process")
+    def process_now() -> Dict[str, Any]:
+        from ..health import activity_now
+        return activity_now(conn)
+
+    @app.post("/api/train/stop")
+    def stop_training() -> Dict[str, Any]:
+        from ..training.engine import STOP_TRAINING
+        STOP_TRAINING.set()
+        return {"stop_requested": True}
+
     @app.get("/api/ingest/status")
     def ingest_status() -> Dict[str, Any]:
         from ..ingest import pipeline

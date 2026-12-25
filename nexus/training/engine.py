@@ -15,6 +15,12 @@ this module writes knowledge: training reads knowledge, it does not create it.
 """
 from __future__ import annotations
 
+import threading
+
+# A deliberate stop, set from the UI or the CLI. Checked every step so a run
+# ends cleanly instead of being killed.
+STOP_TRAINING = threading.Event()
+
 import json
 import sqlite3
 import time
@@ -236,6 +242,10 @@ class TrainingEngine:
         last_ckpt: Optional[Path] = None
 
         for step in range(start_step + 1, steps_target + 1):
+            if STOP_TRAINING.is_set():
+                STOP_TRAINING.clear()
+                log.warning("training stopped on request at step %s", step - 1)
+                break
             progress = step / max(1, steps_target)
             batch = self._sample_batch(windows, batch_size, progress, rng, replay, active)
             inputs, targets = batch[:, :-1], batch[:, 1:]

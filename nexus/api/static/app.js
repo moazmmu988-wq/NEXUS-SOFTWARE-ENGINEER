@@ -648,6 +648,10 @@ $("file-input").addEventListener("change", async (event) => {
 
 $("send").addEventListener("click", sendMessage);
 if ($("train-btn")) $("train-btn").addEventListener("click", startTraining);
+if ($("train-stop")) $("train-stop").addEventListener("click", async () => {
+  await api("/api/train/stop", {method: "POST", body: JSON.stringify({})});
+  $("train-result").textContent = "طلب إيقاف التدريب اتسجل — هيقف بعد الخطوة الحالية.";
+});
 if ($("train-progress")) pollTraining();
 const convSearch = $("conversation-search");
 if (convSearch) convSearch.addEventListener("input", (event) => searchConversations(event.target.value));
@@ -809,7 +813,12 @@ async function loadIngest() {
   const totals = data.totals || {mb: 0, rows: 0, chunks: 0};
   const cap = budget.budget_mb || 4096;
   const percent = Math.min(100, Math.round((totals.mb / cap) * 100));
-  if ($("ingest-fill")) $("ingest-fill").style.width = `${percent}%`;
+  if ($("ingest-fill")) {
+    // 8 MB against 4 GB is 0.2% and looks broken; keep a visible sliver, the
+    // numbers underneath stay exact.
+    const shown = totals.mb > 0 ? Math.max(2, percent) : 0;
+    $("ingest-fill").style.width = `${shown}%`;
+  }
   if ($("ingest-numbers")) {
     $("ingest-numbers").textContent =
       `اتسحب ${totals.mb} MB من ${cap} MB · فاضل ${Math.max(0, cap - totals.mb).toFixed(1)} MB ` +
@@ -1236,10 +1245,39 @@ $("import-btn").addEventListener("click", async () => {
   } catch (error) { $("backup-result").textContent = "فشل: " + error.message; }
 });
 
+let processTimer = null;
 async function loadStatus() {
   const status = await api("/api/status");
   const runtime = await api("/api/runtime");
   $("status-json").textContent = JSON.stringify({status, runtime}, null, 2);
+  await loadProcess();
+}
+
+async function loadProcess() {
+  const numbers = $("process-numbers");
+  if (!numbers) return;
+  const data = await api("/api/process").catch(() => null);
+  if (!data) return;
+  const p = data.process || {};
+  numbers.innerHTML =
+    `<span><strong>${p.cpu_percent}%</strong> معالج</span>` +
+    `<span><strong>${p.rss_mb} MB</strong> ذاكرة</span>` +
+    `<span><strong>${p.threads}</strong> خيوط</span>` +
+    `<span>${data.busy ? "شغال" : "مستني"}</span>`;
+  const lines = [];
+  for (const item of data.activities || []) {
+    lines.push(`${item.label}${item.detail ? " · " + item.detail : ""} · ${item.seconds}s`);
+  }
+  if (data.ingest && data.ingest.worker_alive) {
+    lines.push(`الاستيراد: ${data.ingest.phase.phase}${data.ingest.phase.detail ? " · " + data.ingest.phase.detail : ""}`);
+  }
+  if (data.training_runs_running) lines.push("تدريب شغال دلوقتي");
+  $("process-activity").innerHTML = lines.length ? lines.map(escapeHtml).join("<br>")
+    : escapeHtml(data.idle_note_ar);
+  clearTimeout(processTimer);
+  processTimer = setTimeout(() => {
+    if ($("view-status") && $("view-status").classList.contains("active")) loadProcess();
+  }, 3000);
 }
 
 // ---------------------------------------------------------------- boot
