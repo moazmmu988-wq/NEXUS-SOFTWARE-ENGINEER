@@ -23,6 +23,7 @@ const I18N = {
     copy: "نسخ", copied: "تم النسخ", download: "تنزيل", you: "أنت", nexus: "NEXUS",
     thinking: "جارٍ البحث في المخزن…", toggle: "English",
     no_answer: "لا أعرف", delete: "حذف", download_project: "تنزيل المشروع",
+    open_file: "عرض الملف", trace: "مسار الإجابة", tier: "الطبقة", binary_file: "ملف ثنائي لا يُعرض كنص",
     uploaded: "رُفع إلى مجلد الاستلام", suggestions: ["ما هي القائمة في بايثون؟",
       "اشرح git branch", "ماذا تعرف؟", "ماذا تعلمت ومن أي مصدر؟"],
   },
@@ -47,6 +48,7 @@ const I18N = {
     copy: "Copy", copied: "Copied", download: "Download", you: "You", nexus: "NEXUS",
     thinking: "Searching the store…", toggle: "العربية",
     no_answer: "I don't know", delete: "Delete", download_project: "Download project",
+    open_file: "Open file", trace: "Answer path", tier: "tier", binary_file: "binary file, not shown as text",
     uploaded: "uploaded to the inbox", suggestions: ["What is a list in Python?",
       "Explain git branch", "What do you know?", "What did you learn, and from where?"],
   },
@@ -210,18 +212,35 @@ function renderMessages() {
       sources.innerHTML = message.sources.map((s) => {
         const label = `[${s.n}] ${s.title || ""} · ${s.source || ""} · ${s.tier || ""}` +
           (s.license ? ` · ${s.license}` : "");
-        const link = s.file ? `/api/files?path=${encodeURIComponent(s.file)}` : (s.url || "");
-        return link ? `<div class="source-line"><a href="${link}" target="_blank" rel="noopener">${escapeHtml(label)}</a></div>`
-                    : `<div class="source-line">${escapeHtml(label)}</div>`;
+        if (s.file) {
+          return `<div class="source-line"><a href="#" data-view="${escapeHtml(s.file)}">${escapeHtml(label)}</a></div>`;
+        }
+        return s.url
+          ? `<div class="source-line"><a href="${escapeHtml(s.url)}" target="_blank" rel="noopener">${escapeHtml(label)}</a></div>`
+          : `<div class="source-line">${escapeHtml(label)}</div>`;
       }).join("");
+      sources.querySelectorAll("[data-view]").forEach((link) => {
+        link.addEventListener("click", (event) => { event.preventDefault(); openViewer(link.dataset.view); });
+      });
       turn.appendChild(sources);
+    }
+    if (state.ui.show_retrieval_trace && message.role !== "user" && (message.route || message.sources)) {
+      const trace = document.createElement("div");
+      trace.className = "trace";
+      const tiers = [...new Set((message.sources || []).map((s) => s.tier).filter(Boolean))];
+      trace.innerHTML = `${escapeHtml(t("trace"))}: ${escapeHtml(message.route || "-")}` +
+        (tiers.length ? ` · ${escapeHtml(t("tier"))}: <span class="tier">${escapeHtml(tiers.join(", "))}</span>` : "");
+      turn.appendChild(trace);
     }
     if (message.attachments && message.attachments.length) {
       const chips = document.createElement("div");
       chips.className = "chips";
       chips.innerHTML = message.attachments.map((a) =>
-        `<a class="chip" href="/api/files?path=${encodeURIComponent(a.path)}" target="_blank" rel="noopener">
-           ⬇ ${escapeHtml(a.name || a.title || "file")}</a>`).join("");
+        `<button class="chip" data-view="${escapeHtml(a.path || "")}">
+           📄 ${escapeHtml(a.name || a.title || "file")}</button>`).join("");
+      chips.querySelectorAll("[data-view]").forEach((btn) => {
+        btn.addEventListener("click", () => openViewer(btn.dataset.view));
+      });
       turn.appendChild(chips);
     }
     box.appendChild(turn);
@@ -288,8 +307,9 @@ async function sendMessage() {
 
   if (!state.ui.persist_conversations) {
     const result = await api("/api/chat", {method: "POST", body: JSON.stringify({question: text, lang: state.lang})});
-    placeholder.content = result.answer;
     placeholder.sources = result.sources;
+    placeholder.route = result.route;
+    await revealInto(placeholder, result.answer);
     renderMessages();
     return;
   }
@@ -303,9 +323,10 @@ async function sendMessage() {
   } else {
     const data = await api(`/api/conversations/${state.currentId}/messages`, {
       method: "POST", body: JSON.stringify({content: text, lang: state.lang})});
-    placeholder.content = data.message.content;
     placeholder.sources = data.message.sources;
     placeholder.attachments = data.message.attachments;
+    placeholder.route = data.message.route;
+    await revealInto(placeholder, data.message.content);
     renderMessages();
   }
   loadConversations();
@@ -366,6 +387,50 @@ $("input").addEventListener("input", (event) => {
 });
 $("new-chat").addEventListener("click", newConversation);
 $("sidebar-toggle").addEventListener("click", () => $("sidebar").classList.toggle("open"));
+
+// ---------------------------------------------------------------- typewriter
+// The server returns the complete answer; the reveal is presentation only.
+function revealInto(message, fullText) {
+  return new Promise((resolve) => {
+    if (!state.ui.typewriter || !fullText) { message.content = fullText || ""; renderMessages(); resolve(); return; }
+    const cps = Number(state.ui.typewriter_cps) || 120;
+    const stepMs = Math.max(8, Math.round(1000 / cps));
+    let index = 0;
+    message.content = "";
+    renderMessages();
+    const timer = setInterval(() => {
+      index = Math.min(fullText.length, index + Math.max(2, Math.round(cps / 40)));
+      message.content = fullText.slice(0, index);
+      renderMessages();
+      if (index >= fullText.length) { clearInterval(timer); resolve(); }
+    }, stepMs);
+  });
+}
+
+// ---------------------------------------------------------------- viewer
+async function openViewer(path) {
+  if (!path) return;
+  const viewer = $("viewer");
+  $("viewer-name").textContent = path.split("/").pop();
+  $("viewer-body").textContent = "…";
+  $("viewer-download").setAttribute("href", `/api/files?path=${encodeURIComponent(path)}`);
+  viewer.hidden = false;
+  try {
+    const data = await api(`/api/file-content?path=${encodeURIComponent(path)}`);
+    $("viewer-name").textContent = `${data.name} · ${data.size} bytes`;
+    $("viewer-body").textContent = data.binary ? t("binary_file") : data.text +
+      (data.truncated ? "\n…" : "");
+    $("viewer-copy").onclick = async () => {
+      if (!data.binary) { await navigator.clipboard.writeText(data.text); $("viewer-copy").textContent = t("copied"); }
+    };
+  } catch (error) {
+    $("viewer-body").textContent = "error: " + error.message;
+  }
+}
+$("viewer-close").addEventListener("click", () => { $("viewer").hidden = true; });
+$("viewer").addEventListener("click", (event) => {
+  if (event.target.id === "viewer") $("viewer").hidden = true;
+});
 
 // ---------------------------------------------------------------- pages
 const VIEWS = ["chat", "memory", "sources", "learning", "training", "models",

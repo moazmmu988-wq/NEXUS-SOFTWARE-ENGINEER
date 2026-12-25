@@ -153,6 +153,19 @@
     </section>
   </main>
 </div>
+<div id="viewer" class="viewer" hidden>
+  <div class="viewer-panel">
+    <div class="viewer-head">
+      <span id="viewer-name" class="viewer-name"></span>
+      <span class="viewer-actions">
+        <button id="viewer-copy" class="ghost small" data-i18n="copy">نسخ</button>
+        <a id="viewer-download" class="chip" data-i18n="download" href="#">تنزيل</a>
+        <button id="viewer-close" class="ghost small">✕</button>
+      </span>
+    </div>
+    <pre id="viewer-body" class="viewer-body"></pre>
+  </div>
+</div>
 <script src="/static/app.js"></script>
 </body>
 </html>

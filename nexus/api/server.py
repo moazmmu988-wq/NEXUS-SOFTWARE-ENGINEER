@@ -228,6 +228,25 @@ def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = 
         target = _safe_path(path)
         return FileResponse(str(target), filename=target.name)
 
+    @app.get("/api/file-content")
+    def file_content(path: str, max_chars: int = 200000) -> Dict[str, Any]:
+        """Return a file's content for the viewer, text or binary, safely bounded."""
+        target = _safe_path(path)
+        size = target.stat().st_size
+        raw = target.read_bytes()[: min(size, 2_000_000)]
+        try:
+            text = raw.decode("utf-8")
+            binary = False
+        except UnicodeDecodeError:
+            text, binary = "", True
+        truncated = len(text) > max_chars
+        return {"path": str(target), "name": target.name, "size": size,
+                "binary": binary, "truncated": truncated,
+                "text": text[:max_chars] if not binary else "",
+                "suffix": target.suffix.lower(),
+                "note": ("binary file: preview is not shown, download it instead"
+                         if binary else "")}
+
     @app.post("/api/upload")
     def upload(payload: UploadIn) -> Dict[str, Any]:
         if not cfg.get("ui", {}).get("allow_upload", True):

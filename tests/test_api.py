@@ -86,3 +86,31 @@ def test_upload_goes_to_inbox(seeded):
     result = client.post("/api/upload", json={"filename": "note.md", "content_base64": payload}).json()
     assert result["bytes"] > 0
     assert client.get("/api/inbox").json()["files"] == ["note.md"]
+
+
+def test_ui_switches_match_his_answers(seeded):
+    client = TestClient(create_app(seeded))
+    ui = client.get("/api/ui-config").json()["ui"]
+    assert ui["persist_conversations"] is True
+    assert ui["stream_answers"] is False      # typewriter reveal, not SSE
+    assert ui["typewriter"] is True
+    assert ui["show_sources"] is True
+    assert ui["show_retrieval_trace"] is True
+    assert ui["allow_upload"] is True
+    script = client.get("/static/app.js").text
+    assert "revealInto" in script and "openViewer" in script
+
+
+def test_file_content_viewer(seeded, tmp_path):
+    client = TestClient(create_app(seeded))
+    row = seeded.execute(
+        "SELECT file_path FROM knowledge_items WHERE file_path<>'' LIMIT 1").fetchone()
+    text = client.get("/api/file-content", params={"path": row["file_path"]}).json()
+    assert text["binary"] is False
+    assert text["text"]
+    assert text["size"] > 0
+
+    binary_path = tmp_path / "blob.bin"
+    binary_path.write_bytes(b"\x00\x01\xff\xfe")
+    # outside the data dir is refused, the same guard as /api/files
+    assert client.get("/api/file-content", params={"path": str(binary_path)}).status_code == 403
