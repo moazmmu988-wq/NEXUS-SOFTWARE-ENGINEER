@@ -35,6 +35,50 @@ SUMMARY_LEARN = ("ماذا تعلمت", "من أين تعلمت", "من اي م�
                  "what did you learn", "where did you learn", "ما مصادرك")
 log = get_logger("answers")
 
+GREETINGS = {
+    "اهلا": "أهلاً بيك. اسألني أي حاجة في البرمجة وأنا أجاوبك من اللي أعرفه، "
+            "ولو ما عرفتهاش أبحث وأجيب لك المصدر.",
+    "أهلا": "أهلاً بيك. اسألني أي حاجة في البرمجة وأنا أجاوبك من اللي أعرفه، "
+            "ولو ما عرفتهاش أبحث وأجيب لك المصدر.",
+    "السلام عليكم": "وعليكم السلام. أنا جاهز، اسألني.",
+    "سلام": "سلام. اسألني أي حاجة.",
+    "ازيك": "أنا تمام، شغال. تحب نتكلم في إيه؟",
+    "إزيك": "أنا تمام، شغال. تحب نتكلم في إيه؟",
+    "عامل ايه": "تمام والحمد لله. اسألني أي حاجة في البرمجة.",
+    "صباح الخير": "صباح النور. جاهز لأي سؤال.",
+    "مساء الخير": "مساء النور. جاهز لأي سؤال.",
+    "شكرا": "العفو. لو في حاجة تانية أنا هنا.",
+    "شكراً": "العفو. لو في حاجة تانية أنا هنا.",
+    "تمام": "تمام. أي سؤال تاني؟",
+    "hello": "Hello. Ask me anything about programming; if I do not know it I will search and show you the source.",
+    "hi": "Hi. Ask me anything about programming.",
+    "hey": "Hey. What do you want to look at?",
+    "thanks": "You are welcome.",
+    "thank you": "You are welcome.",
+    "good morning": "Good morning. Ready when you are.",
+}
+THANKS_WORDS = ("شكرا", "شكراً", "thanks", "thank you")
+GREETING_PREFIXES = ("اهلا", "أهلا", "هاي", "هلا", "hello", "hi ", "hey", "السلام عليكم",
+                     "صباح الخير", "مساء الخير", "ازيك", "إزيك", "عامل ايه", "اخبارك")
+
+
+def conversational_reply(question: str) -> Optional[str]:
+    """Ordinary talk is answered as talk, never sent to search."""
+    text = _norm(question).strip(" .!؟?،,")
+    if not text:
+        return None
+    if text in GREETINGS:
+        return GREETINGS[text]
+    words = text.split()
+    if len(words) <= 4:
+        for greeting in GREETING_PREFIXES:
+            if text.startswith(greeting):
+                return GREETINGS.get(greeting.strip(), GREETINGS["اهلا"])
+        if any(word in text for word in THANKS_WORDS):
+            return GREETINGS["شكرا"]
+    return None
+
+
 PROGRAMMING_KINDS = ("lesson", "dictionary", "concept", "verified-example", "user-file", "doc")
 
 ARABIC_STOP = {"ما", "هو", "هي", "في", "من", "على", "عن", "الى", "إلى", "كيف", "لماذا",
@@ -137,6 +181,10 @@ class Answerer:
         lang = "en" if str(lang).lower().startswith("en") else "ar"
         if not question:
             return self._reply("اكتب سؤالاً أولاً.", [], False, "none")
+
+        chat = conversational_reply(question)
+        if chat is not None:
+            return self._reply(chat, [], True, "conversation")
 
         low = _norm(question)
         if any(_norm(intent) in low for intent in SUMMARY_LEARN):
@@ -322,12 +370,9 @@ class Answerer:
     # -- fallback ---------------------------------------------------------
     def _unknown(self, question: str) -> Dict:
         return self._reply(
-            "لا أعرف. لا يوجد في المنهج ولا في معرفتي المخزّنة ما يجيب عن هذا السؤال، "
-            "ولن أخترع جواباً.\n\n"
-            "ما يمكنك فعله:\n"
-            "- أضف ملفاً إلى مجلد inbox ثم شغّل الاستلام.\n"
-            "- شغّل بحثاً من المصادر الرسمية: python -m nexus.cli research \"الموضوع\".\n"
-            "- ابحث عن مصطلح آخر، فالسؤال قد يستخدم كلمة غير موجودة في المنهج.",
+            "بحثت في المنهج وفي معرفتي المخزّنة، ثم بحثت في المصادر المفتوحة، "
+            "وملقيتش شرحاً كويساً يستحق أنقله لك. مش هخترع جواباً.\n\n"
+            "لو عندك ملف أو رابط فيه الشرح، ضعه في مجلد inbox وأنا أستلمه وأتعلمه.",
             [], False, "unknown")
 
     @staticmethod

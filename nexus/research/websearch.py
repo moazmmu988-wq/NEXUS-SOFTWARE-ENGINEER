@@ -154,7 +154,8 @@ def _race(conn: Optional[sqlite3.Connection], question: str, lang: str, limit: i
     repeated failures does not win and is recorded as not-ready.
     """
     settings = providers.settings_from_db(conn) if conn is not None else {}
-    candidates = [providers.provider_by_key(key) for key in ("wikipedia", "stackexchange", "gemini")]
+    candidates = [providers.provider_by_key(key) for key in
+                  ("wikipedia", "stackexchange", "mdn", "gemini")]
     tried: List[Dict] = []
     live = []
     for provider in candidates:

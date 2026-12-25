@@ -299,8 +299,31 @@ class GeminiProvider(Provider):
     _settings: Dict = {}
 
 
+class MDNProvider(Provider):
+    """Mozilla's own documentation search: official, keyless, no third party."""
+
+    key = "mdn"
+    name_ar = "توثيق MDN (Mozilla)"
+    license = "CC-BY-SA-2.5"
+
+    def search(self, query: str, lang: str = "ar", limit: int = 2) -> List[Evidence]:
+        data = _json("https://developer.mozilla.org/api/v1/search?" + urllib.parse.urlencode({
+            "q": query, "locale": "en-US"}))
+        results: List[Evidence] = []
+        for document in data.get("documents", [])[:limit]:
+            summary = re.sub(r"<[^>]+>", " ", document.get("summary") or "")
+            summary = re.sub(r"\s+", " ", summary).strip()
+            if len(summary) < 80:
+                continue
+            results.append(Evidence(title=document.get("title", ""),
+                                    url="https://developer.mozilla.org" + document.get("mdn_url", ""),
+                                    text=clip(summary), provider=self.key,
+                                    license=self.license, snippet=summary[:240]))
+        return results
+
+
 ALL_PROVIDERS: List[Provider] = [WikipediaProvider(), StackExchangeProvider(),
-                                 DuckDuckGoProvider(), GeminiProvider()]
+                                 MDNProvider(), GeminiProvider()]
 
 
 def provider_by_key(key: str) -> Optional[Provider]:

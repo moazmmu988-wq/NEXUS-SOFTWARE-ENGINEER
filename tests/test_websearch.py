@@ -137,3 +137,12 @@ def test_lab_verify_runs_a_real_compile_on_this_linux(seeded):
     assert run_step["exit_code"] == 0
     assert "sum(1..10)=55" in run_step["stdout"]
     assert report["file_on_disk"]["exists"] is True
+
+
+def test_official_providers_are_in_the_race():
+    from nexus.research.providers import ALL_PROVIDERS
+    keys = {provider.key for provider in ALL_PROVIDERS}
+    assert {"wikipedia", "stackexchange", "mdn"} <= keys
+    # nothing from a curated list that was never probed
+    for provider in ALL_PROVIDERS:
+        assert provider.key != "duckduckgo"

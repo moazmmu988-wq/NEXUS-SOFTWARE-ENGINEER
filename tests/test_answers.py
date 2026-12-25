@@ -26,7 +26,8 @@ def test_unknown_question_is_refused(seeded):
     result = Answerer(seeded).answer("كم عدد أقمار المشتري؟")
     assert result["route"] == "unknown"
     assert result["found"] is False
-    assert "لا أعرف" in result["answer"]
+    assert "ملقيتش" in result["answer"]
+    assert "python -m nexus" not in result["answer"]
 
 
 def test_learned_vs_known_summaries(seeded):
@@ -44,3 +45,26 @@ def test_runtime_reports_retrieved_entries(seeded):
     result = runtime.ask("what is a function")
     assert result["retrieved"]
     assert result["retrieved"][0]["tier"] == "stored"
+
+
+def test_greetings_are_answered_as_talk_not_research(seeded):
+    from nexus.answers import Answerer
+    answerer = Answerer(seeded)
+    for greeting in ("اهلا", "ازيك", "صباح الخير", "شكرا", "hello"):
+        result = answerer.answer(greeting)
+        assert result["route"] == "conversation", greeting
+        assert result["answer"].strip()
+        assert "لا أعرف" not in result["answer"]
+
+
+def test_unknown_never_tells_him_to_run_a_command(seeded, monkeypatch):
+    import nexus.config as config
+    original = config.get
+    monkeypatch.setattr(config, "get", lambda section, key, default=None:
+                        False if (section == "research" and key == "web_fallback")
+                        else original(section, key, default))
+    from nexus.answers import Answerer
+    result = Answerer(seeded).answer("اكتب لي قصيدة عن القمر")
+    assert result["route"] == "unknown"
+    assert "python -m nexus" not in result["answer"]
+    assert "شغّل" not in result["answer"]
