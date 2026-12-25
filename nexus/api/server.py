@@ -7,6 +7,7 @@ placeholder statistics anywhere in this file.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import time
 from pathlib import Path
@@ -280,7 +281,14 @@ def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = 
             raise HTTPException(413, "file is larger than 2 MB")
         target = store.inbox_dir / name
         target.write_bytes(raw)
-        return {"saved": str(target), "name": name, "bytes": len(raw)}
+        suffix = Path(name).suffix.lower()
+        is_image = suffix in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp",
+                              ".heic", ".heif", ".tif", ".tiff")
+        return {"saved": str(target), "name": name, "bytes": len(raw),
+                "kind": "image" if is_image else "text",
+                "readable": not is_image,
+                "note_ar": ("الصورة اتخزنت، بس مش بقرا الصور لسه — اقرا كود أو نص."
+                            if is_image else "الملف اتخزن وهيتم فهرسته.")}
 
     @app.get("/api/projects/{project_id}/download")
     def download_project(project_id: int) -> Any:
@@ -821,8 +829,56 @@ def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = 
     return app
 
 
+def port_holder(host: str, port: int) -> Optional[Dict[str, Any]]:
+    """Say who holds a port, so a second start explains itself instead of crashing."""
+    import socket
+    probe = socket.socket()
+    probe.settimeout(0.6)
+    try:
+        if probe.connect_ex((host, port)) != 0:
+            return None
+    finally:
+        probe.close()
+    holder: Dict[str, Any] = {"ours": False, "pid": None}
+    try:
+        import urllib.request
+        with urllib.request.urlopen(f"http://{host}:{port}/api/health", timeout=2.0) as response:
+            payload = json.loads(response.read().decode("utf-8", "replace"))
+        holder["ours"] = bool(payload.get("app") or payload.get("version") or "nexus" in
+                              json.dumps(payload).lower())
+        holder["health"] = payload
+    except Exception:
+        holder["ours"] = False
+    try:
+        import subprocess
+        found = subprocess.run(["pgrep", "-f", "nexus"], capture_output=True, text=True,
+                               timeout=3).stdout.split()
+        pids = [int(pid) for pid in found if pid.isdigit() and int(pid) != os.getpid()]
+        if pids:
+            holder["pid"] = pids[0]
+    except Exception:
+        pass
+    return holder
+
+
 def run(host: Optional[str] = None, port: Optional[int] = None) -> None:
     import uvicorn
     cfg = config.load_config()
-    uvicorn.run(create_app(), host=host or cfg["server"]["host"],
-                port=int(port or cfg["server"]["port"]), log_level="info")
+    host = host or cfg["server"]["host"]
+    port = int(port or cfg["server"]["port"])
+    holder = port_holder(host, port)
+    if holder is not None:
+        who = "نسخة NEXUS" if holder.get("ours") else "برنامج تاني"
+        pid = f" — PID {holder['pid']}" if holder.get("pid") else ""
+        print(f"المنفذ {port} مشغول بالفعل بواسطة {who}{pid} على http://{host}:{port}")
+        print("السيرفر القديم شغال، وده اللي بيرد على المتصفح دلوقتي.")
+        print("لو عايز تشغّل نسخة جديدة: اقفله الأول بالأمر ده ثم شغّل serve تاني:")
+        print("  pkill -f nexus.cli")
+        raise SystemExit(3)
+    try:
+        uvicorn.run(create_app(), host=host, port=port, log_level="info")
+    except (OSError, SystemExit) as exc:
+        if "address already in use" in str(exc).lower() or getattr(exc, "errno", None) == 98:
+            print(f"المنفذ {port} اتحجز في نفس اللحظة. اقفله بـ: pkill -f nexus.cli")
+            raise SystemExit(3)
+        raise

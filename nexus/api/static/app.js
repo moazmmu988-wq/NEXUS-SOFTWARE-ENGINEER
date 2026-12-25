@@ -564,8 +564,13 @@ function showActivityResult(result) {
 
 async function sendMessage() {
   const input = $("input");
-  const text = input.value.trim();
-  if (!text) return;
+  let text = input.value.trim();
+  if (!text) {
+    // an image or file alone is still a message; the answer says plainly what I can read
+    const files = state.pendingFiles || [];
+    if (!files.length) return;
+    text = files.join(" ");
+  }
   input.value = "";
   input.style.height = "auto";
   state.messages = state.messages || [];
@@ -636,13 +641,15 @@ $("file-input").addEventListener("change", async (event) => {
     binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   }
   try {
-    await api("/api/upload", {method: "POST",
+    const uploaded = await api("/api/upload", {method: "POST",
       body: JSON.stringify({filename: file.name, content_base64: btoa(binary)})});
     state.pendingFiles.push(file.name);
     const row = $("attach-row");
     const chip = document.createElement("span");
     chip.className = "chip";
-    chip.textContent = `${file.name} · ${t("uploaded")}`;
+    chip.textContent = uploaded && uploaded.kind === "image"
+      ? `${file.name} · ${state.lang === "en" ? "image (not readable yet)" : "صورة (مش بقراها لسه)"}`
+      : `${file.name} · ${t("uploaded")}`;
     row.appendChild(chip);
   } catch (error) {
     alert(error.message);

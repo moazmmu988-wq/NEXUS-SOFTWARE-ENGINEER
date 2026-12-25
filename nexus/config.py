@@ -73,6 +73,17 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "max_checkpoints": 12,
         "min_corpus_chars": 2000,
     },
+    "model_api": {
+        "enabled": True,
+        "provider": "auto",
+        "base_url": "https://api.openai.com/v1",
+        "model": "gpt-4o-mini",
+        "gemini_model": "gemini-1.5-flash",
+        "api_key_env": "NEXUS_API_KEY",
+        "gemini_key_env": "GEMINI_API_KEY",
+        "timeout_seconds": 30,
+        "max_answer_chars": 1200,
+    },
     "teacher": {
         "enabled": False,
         "base_url": "http://127.0.0.1:8080",

@@ -20,7 +20,8 @@ from __future__ import annotations
 import re
 import sqlite3
 from dataclasses import dataclass
-from typing import Dict, List, Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
 
 from . import config, db
 from .compose import Composer
@@ -50,6 +51,13 @@ GREETINGS = {
     "شكرا": "العفو. لو في حاجة تانية أنا هنا.",
     "شكراً": "العفو. لو في حاجة تانية أنا هنا.",
     "تمام": "تمام. أي سؤال تاني؟",
+    "هههه": "هههه. اسألني أي حاجة برمجية.",
+    "ههههه": "هههه. جاهز لأي سؤال.",
+    "هه": "هه. اسألني.",
+    "ههه": "هههه. تحب نتكلم في إيه؟",
+    "😂": "😂 اسألني أي حاجة برمجية.",
+    "😅": "😅 جاهز لأي سؤال.",
+    "lol": "lol. Ask me anything about programming.",
     "hello": "Hello. Ask me anything about programming; if I do not know it I will search and show you the source.",
     "hi": "Hi. Ask me anything about programming.",
     "hey": "Hey. What do you want to look at?",
@@ -118,9 +126,13 @@ def off_topic(question: str) -> Optional[str]:
 
 def conversational_reply(question: str) -> Optional[str]:
     """Ordinary talk is answered as talk, never sent to search."""
+    raw = question.strip()
+    if raw and not any(char.isalnum() for char in raw):
+        # emoji or punctuation only: nothing to look up
+        return "😂 اسألني أي حاجة برمجية وأنا أجاوبك."
     text = _norm(question).strip(" .!؟?،,")
     if not text:
-        return None
+        return "مش فاهم قصدك. اكتب سؤالك في البرمجة وأنا أجاوبك."
     if text in GREETINGS:
         return GREETINGS[text]
     if text in SMALL_TALK:
@@ -141,6 +153,11 @@ def conversational_reply(question: str) -> Optional[str]:
                 return GREETINGS.get(greeting.strip(), GREETINGS["اهلا"])
         if any(word in text for word in THANKS_WORDS):
             return GREETINGS["شكرا"]
+    # laughter and reactions: nothing to search for
+    if re.fullmatch(r"(ه{2,}|هه+|😂+|😅+|lol|lmao|haha)+", text.replace(" ", "")):
+        return "هههه. اسألني أي حاجة برمجية."
+    if len(words) == 1 and len(text) <= 4 and not any(char.isdigit() for char in text):
+        return "مش فاهم قصدك. اكتب سؤالك في البرمجة وأنا أجاوبك."
     # short questions about itself, even phrased loosely
     if len(words) <= 6 and any(marker in text for marker in
                                ("انت", "إنت", "بتعرف", "تقدر", "بتعمل", "اسمك", "بتتعلم")):
@@ -148,7 +165,21 @@ def conversational_reply(question: str) -> Optional[str]:
     return None
 
 
-PROGRAMMING_KINDS = ("lesson", "dictionary", "concept", "verified-example", "user-file", "doc")
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".heic", ".heif", ".tif", ".tiff")
+IMAGE_REPLY = ("وصلتني صورة، بس لسه مش بقدر أقرا الصور. أنا بقرا نصوص وكود. "
+               "لو فيها كود، الصقه هنا كنص وأنا أشرحه أو أشغّله.")
+
+
+def _image_only(question: str) -> bool:
+    """True when the message is only an attached image file name."""
+    words = [w for w in question.replace("،", " ").split() if w]
+    if not words:
+        return False
+    return all(w.lower().strip("()[]<>").endswith(IMAGE_EXT) for w in words)
+
+
+PROGRAMMING_KINDS = ("lesson", "dictionary", "concept", "verified-example", "user-file", "doc",
+                     "ingested", "research-answer", "api-answer")
 
 ARABIC_STOP = {"ما", "هو", "هي", "في", "من", "على", "عن", "الى", "إلى", "كيف", "لماذا",
                "ماذا", "هل", "مع", "أن", "ان", "و", "the", "what", "is", "how", "why",
@@ -218,19 +249,22 @@ class CorpusIndex:
         if not q:
             return None
         words = [w for w in q.split() if w not in ARABIC_STOP]
+        tokens = set(re.findall(r"[\w\u0600-\u06ff]+", q))
         best: Optional[Dict] = None
         best_score = 0
         for entry in self._entries:
             names = {_norm(entry.get("term_en", "")), _norm(entry.get("term_ar", ""))}
+            names = {name for name in names if name}
             score = 0
             if q in names:
                 score = 100
             else:
+                # whole words only: "validation" must not match inside "invalidation"
                 for name in names:
-                    if name and name in q:
+                    if name in tokens or (len(name.split()) > 1 and name in q):
                         score = max(score, 60 + len(name))
                 joined = " ".join(words)
-                if joined and any(name and name in joined for name in names):
+                if joined and any(name in joined.split() for name in names if len(name.split()) == 1):
                     score = max(score, 40)
             if score > best_score:
                 best, best_score = entry, score
@@ -239,10 +273,11 @@ class CorpusIndex:
 
 class Answerer:
     def __init__(self, conn: sqlite3.Connection, index: Optional[CorpusIndex] = None,
-                 composer: Optional[Composer] = None):
+                 composer: Optional[Composer] = None, api: Optional[Any] = None):
         self.conn = conn
         self.index = index or CorpusIndex()
         self.composer = composer or Composer()
+        self.api = api
 
     # -- public -----------------------------------------------------------
     def answer(self, question: str, limit: int = 4, lang: str = "ar") -> Dict:
@@ -250,6 +285,12 @@ class Answerer:
         lang = "en" if str(lang).lower().startswith("en") else "ar"
         if not question:
             return self._reply("اكتب سؤالاً أولاً.", [], False, "none")
+        if self.api is None:
+            from .model_api import ModelAPI
+            self.api = ModelAPI()
+
+        if _image_only(question):
+            return self._reply(IMAGE_REPLY, [], False, "image")
 
         chat = conversational_reply(question)
         if chat is not None:
@@ -273,12 +314,54 @@ class Answerer:
         if hits:
             return self._from_hits(question, hits)
 
+        if not any(len(token) >= 3 and any(c.isalpha() for c in token)
+                   for token in question.split()):
+            return self._reply("مش فاهم قصدك. اكتب سؤالك بالتفصيل وأنا أجاوبك.",
+                               [], False, "unknown")
+
+        # Nothing local passed the bar: ask the model API, and keep its answer so
+        # the next time this question is answered from memory.
+        api_reply = self._ask_api(question, lang)
+        if api_reply is not None:
+            return api_reply
+
         # Nothing known locally: research the open sources, answer from what they
         # actually say, and keep it so the next time is answered from memory.
         researched = self._research(question, lang)
         if researched is not None:
             return researched
-        return self._unknown(question)
+        reply = self._unknown(question)
+        client = getattr(self, "api", None)
+        if client is not None and not client.available():
+            reply["answer"] += ("\n\n(مفيش مفتاح API مضبوط، فمقدرتش أسأل موديل خارجي: "
+                                "حط المفتاح في config/nexus.json أو في NEXUS_API_KEY.)")
+        return reply
+
+    def _ask_api(self, question: str, lang: str = "ar") -> Optional[Dict]:
+        client = getattr(self, "api", None)
+        if client is None or not client.available():
+            return None
+        answer = client.ask(question, lang=lang)
+        if not answer:
+            return None
+        self._store_api_answer(question, answer, client.name)
+        return self._reply(answer, [{"n": 1, "title": "رد من الـ API",
+                                     "source": client.name, "tier": "learned",
+                                     "kind": "api-answer", "license": "",
+                                     "url": ""}], True, "api")
+
+    def _store_api_answer(self, question: str, answer: str, source: str) -> None:
+        """Keep an API answer as a learned row so it answers locally next time."""
+        import hashlib
+        try:
+            db.add_knowledge(
+                self.conn, title=question.strip()[:120], content=answer,
+                sha256=hashlib.sha256(answer.encode("utf-8")).hexdigest(),
+                kind="api-answer", source_name=source, tier="learned",
+                summary="رد من الـ API اتعلمته من سؤال سابق",
+                fetched_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        except Exception as exc:  # storing must never break the answer
+            log.warning("could not store api answer: %s", exc)
 
     def _research(self, question: str, lang: str) -> Optional[Dict]:
         if not bool(config.get("research", "web_fallback", True)):
@@ -392,11 +475,33 @@ class Answerer:
 
     # -- store search -----------------------------------------------------
     def _search(self, question: str, limit: int = 4) -> List[Hit]:
-        rows = db.search_knowledge(self.conn, question, limit=limit * 3, tier="stored")
+        # Both tiers are searched: `stored` is what was validated, `learned` is
+        # what was read or ingested. Searching only `stored` made everything the
+        # ingest wrote invisible to the answer path.
+        seen = set()
+        rows = []
+        for tier in ("stored", "learned"):
+            for row in db.search_knowledge(self.conn, question, limit=limit * 3, tier=tier):
+                if row["id"] in seen:
+                    continue
+                seen.add(row["id"])
+                rows.append(row)
+        terms = [t for t in query_terms(question) if len(t) >= 3]
+        if not terms:
+            terms = [t for t in _norm(question).split() if len(t) >= 3]
+        need = 1 if len(terms) <= 2 else 2
         hits: List[Hit] = []
         for row in rows:
+            body = _norm((row["title"] or "") + " " + (row["content"] or "")[:6000])
+            matched = sum(1 for term in terms if term in body)
+            if terms and matched < need:
+                continue
             kind = row["kind"] or "doc"
             priority = 2.0 if kind in PROGRAMMING_KINDS else (1.0 if kind == "lexicon" else 1.5)
+            if kind == "ingested":
+                priority = 1.7            # real, but below the authored dictionaries
+            if row["tier"] == "learned":
+                priority -= 0.3
             hits.append(Hit(kind=kind, title=row["title"], body=row["content"] or "",
                             source=row["source_name"], license=row["license"],
                             url=row["url"], file=row["file_path"], tier=row["tier"],
@@ -419,7 +524,8 @@ class Answerer:
         if any(h.kind == "lexicon" for h in hits):
             note = ("\n\nملاحظة: بعض ما سبق تعريف لغوي من قاموس، وليس شرحاً برمجياً. "
                     "شرح البرمجة يأتي من منهج NEXUS.")
-        return self._reply("\n\n".join(lines) + note, sources, True, "stored-search")
+        route = "api-learned" if any(h.kind == "api-answer" for h in hits) else "stored-search"
+        return self._reply("\n\n".join(lines) + note, sources, True, route)
 
     def _lexicon_only(self, hits: List[Hit]) -> Dict:
         lines = ["هذه الكلمة موجودة في القاموس المرفق، لكن المنهج البرمجي لا يشرحها بعد:"]
@@ -477,6 +583,8 @@ class Answerer:
             "conversation": "كلام عادي، رديت عليه من غير بحث",
             "out-of-scope": "خارج تخصص البرمجة",
             "research-web": "لم أكن أعرفها، فبحثت في مصادر مفتوحة ونقلت منها",
+            "api": "مفيش رد محلي، سألت الـ API واتعلمت رده",
+            "api-learned": "الرد ده من رد API اتعلمته قبل كده",
         }
         return {"answer": text, "sources": sources, "found": found, "route": route,
                 "trace": steps.get(route, route),

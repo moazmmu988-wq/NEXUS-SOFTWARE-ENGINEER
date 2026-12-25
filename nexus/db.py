@@ -493,26 +493,40 @@ def search_knowledge(conn: sqlite3.Connection, query: str, limit: int = 8,
     ``tier="stored"`` answers "what do I actually know"; ``tier="learned"``
     answers "what did I read and where from".
     """
-    safe = " ".join(t for t in "".join(c if c.isalnum() or c.isspace() else " " for c in query).split())
+    tokens = [t for t in "".join(c if c.isalnum() or c.isspace() else " " for c in query).split()
+              if len(t) > 1]
     where, args = [], []
     if tier in TIERS:
         where.append("k.tier = ?")
         args.append(tier)
     clause = (" AND " + " AND ".join(where)) if where else ""
     rows: List[sqlite3.Row] = []
-    if safe:
+    # FTS5 treats space-separated terms as AND, so a natural question ("what is a
+    # list") matched nothing unless every word appeared in the row. Ask for any
+    # of the words, as prefixes, and let bm25 rank them.
+    if tokens:
+        match = " OR ".join(f'"{t}"*' for t in tokens[:12])
         try:
             rows = conn.execute(
                 f"""SELECT k.*, bm25(knowledge_fts) AS rank
                     FROM knowledge_fts f JOIN knowledge_items k ON k.id = f.rowid
                     WHERE knowledge_fts MATCH ?{clause}
                     ORDER BY rank LIMIT ?""",
-                (safe, *args, limit),
+                (match, *args, limit),
             ).fetchall()
         except sqlite3.OperationalError:
             rows = []
     if not rows:
         like = f"%{query.strip()}%"
+        rows = conn.execute(
+            f"""SELECT *, 0.0 AS rank FROM knowledge_items k
+                WHERE (k.title LIKE ? OR k.content LIKE ?){clause}
+                ORDER BY k.verified DESC, k.id DESC LIMIT ?""",
+            (like, like, *args, limit),
+        ).fetchall()
+    if not rows and tokens:
+        longest = sorted(tokens, key=len, reverse=True)[:3]
+        like = f"%{longest[0]}%"
         rows = conn.execute(
             f"""SELECT *, 0.0 AS rank FROM knowledge_items k
                 WHERE (k.title LIKE ? OR k.content LIKE ?){clause}
