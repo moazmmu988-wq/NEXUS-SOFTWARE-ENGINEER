@@ -39,7 +39,7 @@ html, body { height: 100%; }
 body {
   margin: 0; background: var(--bg); color: var(--text);
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
-  font-size: 15px; line-height: 1.75;
+  font-size: var(--font-size, 15px); line-height: 1.75;
 }
 #app { display: flex; min-height: 100vh; }
 
@@ -310,3 +310,44 @@ a { color: var(--accent); }
   ::view-transition-new(root) { animation: none !important; }
   .theme-sweep { display: none !important; }
 }
+
+
+/* message actions, route badge, tappable sources */
+.msg-actions { display: flex; gap: 6px; margin-top: 6px; opacity: .55; }
+.turn:hover .msg-actions { opacity: 1; }
+.msg-actions button { font-size: .78rem; padding: 3px 9px; }
+.route-badge {
+  display: inline-block; margin-top: 6px; padding: 2px 9px; border-radius: 999px;
+  font-size: .72rem; color: var(--muted); border: 1px solid var(--border);
+}
+.sources { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.source-card {
+  display: flex; gap: 8px; align-items: baseline; text-decoration: none;
+  color: var(--text); border: 1px solid var(--border); border-radius: 10px;
+  padding: 7px 10px; background: var(--bg-elevated); font-size: .84rem;
+}
+.source-card:hover { border-color: var(--accent); }
+.source-card .src-n { color: var(--accent); font-weight: 600; }
+.source-card .src-title { flex: 1; }
+.source-card .src-meta { color: var(--muted); font-size: .75rem; }
+.side-search {
+  width: 100%; padding: 7px 10px; margin-bottom: 8px; border-radius: 9px;
+  border: 1px solid var(--border); background: var(--bg-elevated); color: var(--text);
+  font-size: .85rem;
+}
+.search-results { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; }
+
+/* stats tiles */
+#stats-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.stat {
+  border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+  background: var(--bg-elevated); display: flex; flex-direction: column; gap: 2px;
+}
+.stat-value { font-size: 1.6rem; font-weight: 600; }
+.stat-label { color: var(--muted); font-size: .8rem; }
+
+/* training progress */
+.train-progress { margin: 10px 0; }
+.train-progress .bar { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.train-progress .bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .6s ease; }
+button.danger { color: var(--bad); border-color: var(--bad); }

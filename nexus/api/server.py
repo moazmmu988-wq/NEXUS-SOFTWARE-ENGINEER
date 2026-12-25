@@ -616,11 +616,12 @@ def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = 
 
     @app.get("/api/curriculum/search")
     def curriculum_search(q: str = "", limit: int = 20) -> Dict[str, Any]:
+        from ..curriculum import Curriculum
         needle = q.strip().lower()
         if not needle:
             return {"results": []}
         hits = []
-        for entry in curriculum.entries():
+        for entry in Curriculum().entries():
             haystack = " ".join(str(entry.get(key, "")) for key in
                                 ("term_ar", "term_en", "definition_short", "explanation_simple"))
             if needle in haystack.lower():

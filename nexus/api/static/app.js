@@ -8,6 +8,20 @@ const I18N = {
     activity_failed: "فشل",
     model_none: "لا يوجد نموذج مدرَّب بعد — اضغط هنا لتدريب واحد",
     open_failed: "تعذر فتح المحادثة",
+    nav_research: "اللي اتعلمه من البحث",
+    nav_stats: "الإحصاءات",
+    nav_dictionaries: "القواميس",
+    nav_errors: "الأخطاء",
+    copy: "نسخ", copied: "اتنسخ",
+    regenerate: "إعادة توليد",
+    edit: "تعديل السؤال",
+    from_research: "من البحث",
+    from_memory: "من معرفتي",
+    from_dictionary: "من القاموس",
+    delete_row: "حذف",
+    train_now: "درّب دلوقتي",
+    running: "شغال",
+    never_trained: "لسه ما اتدربش ولا مرة",
     model_ready: "النموذج الحالي", conversations: "المحادثات", workspace: "مساحة العمل",
     nav_memory: "الذاكرة", nav_sources: "المصادر", nav_learning: "التعلّم",
     nav_training: "التدريب", nav_models: "النماذج", nav_projects: "المشاريع",
@@ -38,6 +52,20 @@ const I18N = {
     activity_failed: "failed",
     model_none: "No trained model yet — click to train one",
     open_failed: "Could not open the conversation",
+    nav_research: "Learned from research",
+    nav_stats: "Stats",
+    nav_dictionaries: "Dictionaries",
+    nav_errors: "Errors",
+    copy: "Copy", copied: "Copied",
+    regenerate: "Regenerate",
+    edit: "Edit question",
+    from_research: "from research",
+    from_memory: "from my memory",
+    from_dictionary: "from the dictionaries",
+    delete_row: "Delete",
+    train_now: "Train now",
+    running: "running",
+    never_trained: "never trained yet",
     model_ready: "Current model", conversations: "Conversations", workspace: "Workspace",
     nav_memory: "Memory", nav_sources: "Sources", nav_learning: "Learning",
     nav_training: "Training", nav_models: "Models", nav_projects: "Projects",
@@ -282,6 +310,42 @@ function renderMessages() {
       ? isolatePaths(escapeHtml(message.content || ""))
       : renderMarkdown(message.content || "");
     turn.append(who, bubble);
+    if (message.role !== "user") {
+      const actions = document.createElement("div");
+      actions.className = "msg-actions";
+      const copyBtn = document.createElement("button");
+      copyBtn.className = "ghost small";
+      copyBtn.textContent = t("copy");
+      copyBtn.addEventListener("click", async () => {
+        await navigator.clipboard.writeText(message.content || "");
+        copyBtn.textContent = t("copied");
+        setTimeout(() => { copyBtn.textContent = t("copy"); }, 1500);
+      });
+      const regenBtn = document.createElement("button");
+      regenBtn.className = "ghost small";
+      regenBtn.textContent = t("regenerate");
+      regenBtn.addEventListener("click", () => regenerateAnswer(regenBtn));
+      actions.append(copyBtn, regenBtn);
+      turn.appendChild(actions);
+    } else {
+      const actions = document.createElement("div");
+      actions.className = "msg-actions";
+      const editBtn = document.createElement("button");
+      editBtn.className = "ghost small";
+      editBtn.textContent = t("edit");
+      editBtn.addEventListener("click", () => editQuestion(message));
+      actions.appendChild(editBtn);
+      turn.appendChild(actions);
+    }
+    if (message.role !== "user" && message.route) {
+      const badge = document.createElement("span");
+      badge.className = "route-badge";
+      badge.textContent = message.route === "research-web" ? t("from_research")
+        : message.route === "conversation" ? ""
+        : (message.route === "corpus-entry" || message.route === "lexicon-only")
+          ? t("from_dictionary") : t("from_memory");
+      if (badge.textContent) turn.appendChild(badge);
+    }
     if (message.run) {
       bubble.innerHTML = runCard(message.run);
       turn.append(bubble);
@@ -293,11 +357,20 @@ function renderMessages() {
         const label = `[${s.n}] ${s.title || ""} · ${s.source || ""} · ${s.tier || ""}` +
           (s.license ? ` · ${s.license}` : "");
         if (s.file) {
-          return `<div class="source-line"><a href="#" data-view="${escapeHtml(s.file)}">${escapeHtml(label)}</a></div>`;
+          return `<a class="source-card" href="#" data-view="${escapeHtml(s.file)}">
+                    <span class="src-n">${s.n}</span>
+                    <span class="src-title">${escapeHtml(s.title || "")}</span>
+                    <span class="src-meta">${escapeHtml(s.source || "")}${s.license ? " · " + escapeHtml(s.license) : ""}</span>
+                  </a>`;
         }
         return s.url
-          ? `<div class="source-line"><a href="${escapeHtml(s.url)}" target="_blank" rel="noopener">${escapeHtml(label)}</a></div>`
-          : `<div class="source-line">${escapeHtml(label)}</div>`;
+          ? `<a class="source-card" href="${escapeHtml(s.url)}" target="_blank" rel="noopener">
+               <span class="src-n">${s.n}</span>
+               <span class="src-title">${escapeHtml(s.title || "")}</span>
+               <span class="src-meta">${escapeHtml(s.source || "")}${s.license ? " · " + escapeHtml(s.license) : ""}</span>
+             </a>`
+          : `<div class="source-card plain"><span class="src-n">${s.n}</span>
+               <span class="src-title">${escapeHtml(s.title || "")}</span></div>`;
       }).join("");
       sources.querySelectorAll("[data-view]").forEach((link) => {
         link.addEventListener("click", (event) => { event.preventDefault(); openViewer(link.dataset.view); });
@@ -382,6 +455,7 @@ async function openConversation(id) {
   closeSidebar();
   renderMessages();
   loadConversations();
+  restoreDraft();
 }
 
 // On a phone the sidebar is a drawer; leaving it open after a tap hides the chat
@@ -573,10 +647,41 @@ $("file-input").addEventListener("change", async (event) => {
 });
 
 $("send").addEventListener("click", sendMessage);
+if ($("train-btn")) $("train-btn").addEventListener("click", startTraining);
+if ($("train-progress")) pollTraining();
+const convSearch = $("conversation-search");
+if (convSearch) convSearch.addEventListener("input", (event) => searchConversations(event.target.value));
+const exportChat = $("export-chat");
+if (exportChat) exportChat.addEventListener("click", () => {
+  if (!state.currentId) return;
+  window.location = `/api/conversations/${state.currentId}/export`;
+});
+const zipBtn = $("zip-btn");
+if (zipBtn) zipBtn.addEventListener("click", () => { window.location = "/api/backup/export"; });
+const dictBtn = $("dict-search-btn");
+if (dictBtn) dictBtn.addEventListener("click", loadDictionaries);
+const dictInput = $("dict-search");
+if (dictInput) dictInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") loadDictionaries();
+});
+const fontSize = $("font-size");
+if (fontSize) {
+  const saved = localStorage.getItem("nexus-font") || "15";
+  fontSize.value = saved;
+  document.documentElement.style.setProperty("--font-size", saved + "px");
+  $("font-size-value").textContent = saved;
+  fontSize.addEventListener("input", (event) => {
+    const value = event.target.value;
+    localStorage.setItem("nexus-font", value);
+    document.documentElement.style.setProperty("--font-size", value + "px");
+    $("font-size-value").textContent = value;
+  });
+}
 $("input").addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendMessage(); }
 });
 $("input").addEventListener("input", (event) => {
+  scheduleDraftSave();
   event.target.style.height = "auto";
   event.target.style.height = Math.min(event.target.scrollHeight, window.innerHeight * 0.4) + "px";
 });
@@ -589,6 +694,209 @@ $("sidebar-toggle").addEventListener("click", () => {
 });
 const scrimEl = $("sidebar-scrim");
 if (scrimEl) scrimEl.addEventListener("click", closeSidebar);
+
+
+// ---------------------------------------------------------------- pages
+async function loadResearch() {
+  const box = $("research-list");
+  if (!box) return;
+  const data = await api("/api/research/items");
+  box.innerHTML = "";
+  if (!data.items.length) {
+    box.innerHTML = `<p class="muted">لسه مفيش حاجة جاية من البحث.</p>`;
+    return;
+  }
+  for (const item of data.items) {
+    const el = document.createElement("div");
+    el.className = "card";
+    el.innerHTML = `<h4>${escapeHtml(item.title)}</h4>
+      <div class="meta">${escapeHtml(item.source_name || "")} · ${escapeHtml(item.license || "")}</div>
+      <div class="body">${escapeHtml(item.preview || "")}…</div>
+      <div class="row"><a class="chip" href="${escapeHtml(item.url || "#")}" target="_blank" rel="noopener">المصدر</a></div>`;
+    const del = document.createElement("button");
+    del.className = "ghost small danger";
+    del.textContent = t("delete_row");
+    del.addEventListener("click", async () => {
+      if (!confirm("تحذف المادة دي من اللي هيتدرب عليه؟")) return;
+      await api(`/api/research/items/${item.id}`, {method: "DELETE"});
+      loadResearch();
+    });
+    el.querySelector(".row").appendChild(del);
+    box.appendChild(el);
+  }
+}
+
+async function loadStats() {
+  const box = $("stats-body");
+  if (!box) return;
+  const stats = await api("/api/stats");
+  const tiers = stats.tiers || {};
+  const rows = [
+    ["الأسئلة", stats.questions], ["الإجابات", stats.answers],
+    ["إجابات من البحث", stats.answered_from_research],
+    ["مواد من البحث", stats.research_items],
+    ["المخزّن", tiers.stored || 0], ["المفهوم", tiers.understood || 0],
+    ["المقروء", tiers.learned || 0],
+    ["جلسات التدريب", stats.training_runs], ["المحادثات", stats.conversations],
+  ];
+  box.innerHTML = rows.map(([label, value]) =>
+    `<div class="stat"><span class="stat-value">${value || 0}</span>
+       <span class="stat-label">${escapeHtml(label)}</span></div>`).join("");
+}
+
+async function loadDictionaries() {
+  const box = $("dict-results");
+  if (!box) return;
+  const q = ($("dict-search") || {}).value || "";
+  const data = await api(`/api/curriculum/search?q=${encodeURIComponent(q)}&limit=30`);
+  box.innerHTML = data.results.length ? "" : `<p class="muted">مفيش نتائج.</p>`;
+  for (const item of data.results) {
+    const el = document.createElement("div");
+    el.className = "card";
+    el.innerHTML = `<h4>${escapeHtml(item.term_ar)} / ${escapeHtml(item.term_en)}</h4>
+      <div class="meta">${escapeHtml(item.dictionary || "")}</div>
+      <div class="body">${escapeHtml(item.definition_short || "")}</div>`;
+    box.appendChild(el);
+  }
+}
+
+async function loadErrors() {
+  const box = $("errors-body");
+  if (!box) return;
+  const data = await api("/api/errors");
+  const parts = [];
+  if (data.app_errors && data.app_errors.length) {
+    parts.push(`<h4>أخطاء التطبيق</h4>` + data.app_errors.map((e) =>
+      `<div class="card"><div class="meta">${escapeHtml(e.at || "")}</div>
+        <div class="body">${escapeHtml(e.message || "")}</div></div>`).join(""));
+  }
+  if (data.failed_commands && data.failed_commands.length) {
+    parts.push(`<h4>أوامر فشلت في المختبر</h4>` + data.failed_commands.map((e) =>
+      `<div class="card"><div class="meta">${escapeHtml(e.started_at || "")} · exit ${e.exit_code}</div>
+        <div class="body">${escapeHtml((e.command || "").slice(0, 200))}<br>${escapeHtml((e.stderr || "").slice(0, 300))}</div></div>`).join(""));
+  }
+  if (data.rejected_items && data.rejected_items.length) {
+    parts.push(`<h4>مواد اترفضت</h4>` + data.rejected_items.map((e) =>
+      `<div class="card"><div class="meta">#${e.item_id} · ${escapeHtml(e.at || "")}</div>
+        <div class="body">${escapeHtml(e.reason || "")}</div></div>`).join(""));
+  }
+  box.innerHTML = parts.length ? parts.join("") : `<p class="muted">مفيش أخطاء مسجّلة.</p>`;
+}
+
+async function loadDisk() {
+  const box = $("disk-report");
+  if (!box) return;
+  const data = await api("/api/disk");
+  const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  box.innerHTML = `المساحة المستخدمة: ${data.total_mb} MB · قاعدة المعرفة ${mb(data.databases.knowledge || 0)}
+    · التدريب ${mb(data.databases.training || 0)} · التطبيق ${mb(data.databases.app || 0)}
+    · ملفات معرفة: ${data.knowledge_files} · المتاح على الجهاز: ${data.disk.free_human}`;
+}
+
+async function regenerateAnswer(button) {
+  if (!state.currentId) return;
+  button.disabled = true;
+  try {
+    const data = await api(`/api/conversations/${state.currentId}/regenerate`, {method: "POST"});
+    await openConversation(state.currentId);
+  } catch (error) {
+    showOpenError(error);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function editQuestion(message) {
+  const next = prompt(t("edit"), message.content || "");
+  if (next === null || !next.trim()) return;
+  if (message.id) {
+    await api(`/api/messages/${message.id}`, {method: "PATCH", body: JSON.stringify({content: next})});
+  }
+  const input = $("input");
+  input.value = next;
+  await sendMessage();
+}
+
+// draft autosave: the box survives closing the page
+let draftTimer = null;
+function scheduleDraftSave() {
+  if (!state.ui.persist_conversations) return;
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(async () => {
+    const input = $("input");
+    if (!input) return;
+    if (!state.currentId) return;
+    try { await api(`/api/drafts/${state.currentId}`, {method: "PUT",
+      body: JSON.stringify({text: input.value})}); } catch (error) { /* offline: keep typing */ }
+  }, 600);
+}
+
+async function restoreDraft() {
+  const input = $("input");
+  if (!input || !state.currentId || input.value.trim()) return;
+  try {
+    const draft = await api(`/api/drafts/${state.currentId}`);
+    if (draft.text) input.value = draft.text;
+  } catch (error) { /* no draft yet */ }
+}
+
+// training: start from the UI and watch the real registry, not a fake timer
+async function startTraining() {
+  const steps = Number(($("train-steps") || {}).value) || 200;
+  const resume = !!($("train-resume") || {}).checked;
+  $("train-result").textContent = t("running") + "…";
+  try {
+    const result = await api("/api/train", {method: "POST",
+      body: JSON.stringify({steps, resume})});
+    $("train-result").textContent = JSON.stringify(result).slice(0, 400);
+    loadRuns();
+  } catch (error) {
+    $("train-result").textContent = error.message;
+  }
+  pollTraining();
+}
+
+async function pollTraining() {
+  const wrap = $("train-progress");
+  if (!wrap) return;
+  const data = await api("/api/training/progress").catch(() => null);
+  if (!data) return;
+  if (data.running) {
+    wrap.hidden = false;
+    const seconds = data.activity[0] ? data.activity[0].seconds : 0;
+    $("train-bar-fill").style.width = `${Math.min(95, 8 + seconds * 2)}%`;
+    $("train-progress-text").textContent = `التدريب شغال · ${seconds}s`;
+    setTimeout(pollTraining, 1500);
+  } else {
+    $("train-bar-fill").style.width = "100%";
+    $("train-progress-text").textContent = data.last_run
+      ? `آخر جلسة: ${data.last_run.finished_at || data.last_run.started_at} · ${data.last_run.status || ""}`
+      : t("never_trained");
+    setTimeout(() => { wrap.hidden = true; $("train-bar-fill").style.width = "0"; }, 2500);
+  }
+}
+
+// conversation search in the sidebar
+async function searchConversations(value) {
+  const results = $("conversation-search-results");
+  if (!results) return;
+  const needle = (value || "").trim();
+  if (needle.length < 2) { results.hidden = true; results.innerHTML = ""; return; }
+  const data = await api(`/api/conversations/search?q=${encodeURIComponent(needle)}`);
+  results.hidden = false;
+  results.innerHTML = data.results.length
+    ? data.results.map((item) =>
+        `<button class="conv-item" data-open="${item.conversation_id}">
+           <span class="conv-title">${escapeHtml(item.title)}</span></button>`).join("")
+    : `<div class="muted small" style="padding:6px 10px">مفيش نتائج</div>`;
+  results.querySelectorAll("[data-open]").forEach((button) => {
+    button.addEventListener("click", () => {
+      openConversation(Number(button.dataset.open));
+      results.hidden = true;
+      $("conversation-search").value = "";
+    });
+  });
+}
 
 // ---------------------------------------------------------------- typewriter
 // The server returns the complete answer; the reveal is presentation only.
@@ -636,6 +944,7 @@ $("viewer").addEventListener("click", (event) => {
 
 // ---------------------------------------------------------------- pages
 const VIEWS = ["chat", "memory", "sources", "learning", "training", "models",
+               "research", "stats", "dictionaries", "errors",
                "projects", "lab", "settings", "status"];
 
 function route() {
@@ -656,7 +965,11 @@ function route() {
   if (view === "models") loadModels();
   if (view === "projects") loadProjects();
   if (view === "lab") loadLab();
-  if (view === "settings") loadSettings();
+  if (view === "settings") { loadSettings(); loadDisk(); }
+  if (view === "research") loadResearch();
+  if (view === "stats") loadStats();
+  if (view === "dictionaries") loadDictionaries();
+  if (view === "errors") loadErrors();
   if (view === "status") loadStatus();
 }
 window.addEventListener("hashchange", route);

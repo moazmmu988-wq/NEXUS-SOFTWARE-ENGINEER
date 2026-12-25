@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import time
 import logging.handlers
 import sys
 from pathlib import Path
@@ -43,3 +44,36 @@ def setup(level: str | None = None, log_file: str | Path | None = None) -> loggi
 def get_logger(name: str) -> logging.Logger:
     setup()
     return logging.getLogger(f"nexus.{name}")
+
+
+_ERRORS: list = []
+_MAX_ERRORS = 100
+
+
+class _RingHandler(logging.Handler):
+    """Keep the last errors in memory so the dashboard can show them."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.levelno < logging.WARNING:
+            return
+        try:
+            _ERRORS.append({"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                            "level": record.levelname,
+                            "logger": record.name,
+                            "message": record.getMessage()[:500]})
+            del _ERRORS[:-_MAX_ERRORS]
+        except Exception:
+            pass
+
+
+def recent_errors(limit: int = 30) -> list:
+    return list(reversed(_ERRORS))[:limit]
+
+
+def _install_ring() -> None:
+    root = logging.getLogger("nexus")
+    if not any(isinstance(handler, _RingHandler) for handler in root.handlers):
+        root.addHandler(_RingHandler())
+
+
+_install_ring()
