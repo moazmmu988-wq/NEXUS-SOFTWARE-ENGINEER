@@ -1274,7 +1274,32 @@ async function boot() {
   route();
   pollActivity();
   activityTimer = setInterval(pollActivity, 2000);
+  playIntro();
 }
+// The word NEXUS, once per session. A refresh must not replay it, and if the
+// browser blocks autoplay it plays on the first interaction instead of twice.
+function playIntro() {
+  const audio = $("intro-sound");
+  if (!audio) return;
+  if (sessionStorage.getItem("nexus-intro-played")) return;
+  const mark = () => sessionStorage.setItem("nexus-intro-played", "1");
+  audio.currentTime = 0;
+  const attempt = audio.play();
+  if (attempt && typeof attempt.then === "function") {
+    attempt.then(mark).catch(() => {
+      const onFirstTouch = () => {
+        audio.play().then(mark).catch(() => {});
+        window.removeEventListener("pointerdown", onFirstTouch);
+        window.removeEventListener("keydown", onFirstTouch);
+      };
+      window.addEventListener("pointerdown", onFirstTouch, {once: true});
+      window.addEventListener("keydown", onFirstTouch, {once: true});
+    });
+  } else {
+    mark();
+  }
+}
+
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch(() => { /* offline shell unavailable */ });
