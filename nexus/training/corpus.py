@@ -15,8 +15,6 @@ import sqlite3
 from dataclasses import dataclass, field
 from typing import Dict, List, Sequence, Tuple
 
-import numpy as np
-
 from .. import db
 
 CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -58,6 +56,8 @@ class Corpus:
         return len(self.train_text) + len(self.val_text)
 
     def summary(self) -> Dict:
+        from ..optional import require_numpy
+        np = require_numpy()
         return {
             "items": len(self.items),
             "train_chars": len(self.train_text),
@@ -117,8 +117,10 @@ def build_corpus(conn: sqlite3.Connection, *, val_fraction: float = 0.15,
     return corpus
 
 
-def token_windows(ids: Sequence[int], context_len: int) -> np.ndarray:
+def token_windows(ids: Sequence[int], context_len: int):
     """Cut a token stream into (N, context_len+1) windows for next-token training."""
+    from ..optional import require_numpy
+    np = require_numpy()
     arr = np.asarray(ids, dtype=np.int64)
     n = len(arr) // (context_len + 1)
     if n == 0:

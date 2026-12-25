@@ -22,12 +22,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
-import numpy as np
-
 from .. import config, db
 from ..model import nn
 from ..model.transformer import ModelConfig, Transformer
 from ..tokenizer import Tokenizer
+from ..optional import require_numpy
 from .corpus import build_corpus, token_windows
 from .evaluate import evaluate_model, suite_fingerprint
 
@@ -181,6 +180,7 @@ class TrainingEngine:
     def train(self, *, max_steps: Optional[int] = None, resume: bool = False,
               extra_text: Optional[List[str]] = None, notes: str = "",
               promote: bool = True) -> RunResult:
+        np = require_numpy()  # clear message when numpy is broken, not a dlopen traceback
         started = time.time()
         val_fraction = float(self.tcfg["val_fraction"])
         corpus = build_corpus(self.conn, val_fraction=val_fraction,

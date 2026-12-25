@@ -6,7 +6,9 @@ Transformer in transformer.py is trained by backpropagation through these.
 """
 from __future__ import annotations
 
-import numpy as np
+from ..optional import require_numpy
+
+np = require_numpy()
 
 EPS = 1e-5
 

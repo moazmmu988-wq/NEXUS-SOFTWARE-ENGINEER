@@ -19,9 +19,11 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
-import numpy as np
+from ..optional import require_numpy
 
-from . import nn
+np = require_numpy()
+
+from . import nn  # noqa: E402
 
 
 @dataclass

@@ -24,7 +24,6 @@ from ..lab.runner import LabRunner
 from ..learning.loop import DailyScheduler, LearningLoop
 from ..research.engine import ResearchEngine
 from ..teacher import Teacher
-from ..training.engine import TrainingEngine
 from ..runtime import NexusRuntime
 from .chat import answer
 
@@ -229,6 +228,10 @@ def create_app(conn: Optional[sqlite3.Connection] = None, cfg: Optional[Dict] = 
     # -- training -------------------------------------------------------
     @app.post("/api/train")
     def train(payload: TrainRequest) -> Dict[str, Any]:
+        try:
+            from ..training.engine import TrainingEngine
+        except Exception as exc:
+            raise HTTPException(503, f"training engine unavailable: {exc}")
         engine = TrainingEngine(conn, cfg)
         try:
             result = engine.train(max_steps=payload.steps, resume=payload.resume,
