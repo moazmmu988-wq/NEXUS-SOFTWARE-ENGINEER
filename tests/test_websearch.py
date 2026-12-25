@@ -3,6 +3,15 @@ import json
 import pytest
 
 from nexus.research import websearch
+
+
+@pytest.fixture(autouse=True)
+def research_enabled(monkeypatch):
+    import nexus.config as config
+    original = config.get
+    monkeypatch.setattr(config, "get", lambda section, key, default=None:
+                        True if (section == "research" and key == "web_fallback")
+                        else original(section, key, default))
 from nexus.research.providers import Evidence
 
 
